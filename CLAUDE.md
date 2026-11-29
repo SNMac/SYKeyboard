@@ -190,6 +190,11 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   | 1.6.1 | 202603172 |
   | 1.6.2 | 202603173 |
   | 1.6.3 | 202603192 |
+  | 1.7.0 | 202609303 |
+  | 1.7.1 | 202610021 |
+  | 1.7.2 | 202610131 |
+  | 1.7.3 | 202610261 |
+  | 1.7.4 | 202611291 |
 
 - 저장소 키, 저장 형식, 학습 데이터의 의미를 바꿀 때는 **이 표의 빌드가 만든 데이터**를 기준으로
   마이그레이션 필요 여부를 판단한다. 마지막 배포 빌드 이후 `develop`에서 처음 생긴 데이터라면 영향은
@@ -217,6 +222,20 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - 스크린샷 항목은 화면이 바뀌는 작업에만 채운다. UI 변경이 없으면(로직·저장 형식·테스트·문서만 바뀐 경우)
   `## 📸 스크린샷` 섹션을 표까지 통째로 빼고 PR을 올린다. 빈 표나 `-`로 남기지 않는다.
 - 검증 항목에는 실제 실행한 빌드/테스트 명령과 결과를 적고, 실행하지 못한 항목은 이유를 함께 남긴다.
+- **PR을 올리기 전과 머지하기 전에, 대상 브랜치 이력에서 의미가 있는 커밋만 남도록 브랜치를 정리한다.** PR은 merge commit으로
+  합쳐져 브랜치의 커밋이 그대로 `develop` 이력이 되므로, 정리는 머지 전에 PR 브랜치에서 끝낸다.
+  - 남기는 커밋: 그 자체로 한 가지 목적을 끝낸 변경. `fix`·`test`·`docs`로 나눈 커밋은 각각 남긴다.
+  - 합치는 커밋: 리뷰 반영, 오타·누락 보완, 되돌린 시도, WIP. 고치는 대상 커밋에 합친다. 리뷰 중에 쌓인 보완 커밋도 머지 전에 다시 합친다.
+  - 최신 `develop`은 머지 커밋으로 가져오지 않고 리베이스로 따라간다.
+  - 보완은 `git commit --fixup=<대상 커밋>`으로 쌓고 아래처럼 합친다(`-i` 없이 동작한다). 합치기 전후의 내용이 같아야 한다.
+
+    ```sh
+    BEFORE=$(git rev-parse HEAD)
+    git rebase --autosquash origin/develop
+    git log --oneline origin/develop..HEAD      # develop에 남을 커밋 목록
+    git diff "$BEFORE" HEAD                      # 리베이스로 따라온 develop 변경 말고는 비어 있어야 한다
+    git push --force-with-lease                  # 이미 올린 PR 브랜치일 때
+    ```
 
 ## 코드 스타일
 
@@ -531,6 +550,16 @@ XcodeBuildMCP를 사용하는 경우 첫 build/test 전에 `session_show_default
 - 마침표를 붙이지 않는다.
 - 너무 일반적인 `Update README.md` 같은 메시지는 피하고, 무엇이 바뀌었는지 드러내는 `docs: README에 자동완성 엔진 설명 반영`처럼 쓴다.
 - 한 커밋에는 한 가지 목적의 변경만 담는다. 버전/빌드 번호 변경은 기능 변경과 분리하고 `chore`를 사용한다.
+- **커밋은 하나하나가 컴파일된다(앱·키보드 확장·테스트 타깃 포함).** 어느 커밋에서든 `git bisect`와 커밋 단위 되돌리기가 되게 하려는 것이다.
+  - 함께 바뀌어야 컴파일되는 것은 한 커밋에 담는다. `Modules/`의 새 파일과 `project.pbxproj` 등록, 이름·시그니처 변경과 그 호출부가 그렇다.
+  - 테스트를 따로 커밋하면 그 테스트가 부르는 코드의 커밋 뒤에 둔다.
+  - 브랜치 끝만 빌드해서는 중간 커밋이 깨진 것을 알 수 없다. 코드를 바꾸는 커밋이 둘 이상이거나 커밋을 나누고 순서를 바꿨으면
+    커밋마다 빌드한다. 실패한 커밋에서 멈추고, 모두 통과하면 커밋 해시는 그대로다. `SYKeyboard` scheme이 세 확장과 테스트 타깃까지 빌드한다.
+
+    ```sh
+    BUILD="xcodebuild build-for-testing -project SYKeyboard.xcodeproj -scheme SYKeyboard -destination 'platform=iOS Simulator,name=iPhone 13 mini,OS=18.6'"
+    git rebase --exec "$BUILD" origin/develop
+    ```
 - 주로 사용하는 타입:
   - `feat`: 새 기능, 동작 추가, 사용자 설정 추가
   - `fix`: 일반 버그 수정
