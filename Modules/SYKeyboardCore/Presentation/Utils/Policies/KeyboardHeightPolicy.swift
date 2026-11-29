@@ -10,9 +10,9 @@ import UIKit
 
 public enum KeyboardHeightPolicy {
 
-    struct Height {
-        let keyboardViewHeight: CGFloat
-        let keyboardHStackViewHeight: CGFloat
+    public struct Height {
+        public let keyboardViewHeight: CGFloat
+        public let keyboardHStackViewHeight: CGFloat
     }
 
     /// 세로 모드 숫자 행 최소 높이. 키보드 높이 설정 최소값일 때의 글자 행 높이와 같다
@@ -40,31 +40,31 @@ public enum KeyboardHeightPolicy {
     /// 가로 모드는 높이 설정이 적용되지 않으므로 고정값이다
     /// - Parameters:
     ///   - isEnabled: 숫자 행 설정 여부
-    ///   - isPortrait: 세로 화면 여부
+    ///   - usesPortraitHeight: 세로 높이 규칙 적용 여부. iPhone Duo 안쪽 화면은 가로여도 `true`다
     ///   - keyboardSettingsHeight: 키보드 높이 설정값
     public static func numberRowHeight(
         isEnabled: Bool,
-        isPortrait: Bool,
+        usesPortraitHeight: Bool,
         keyboardSettingsHeight: CGFloat
     ) -> CGFloat {
         guard isEnabled else { return 0 }
-        guard isPortrait else { return landscapeNumberRowHeight }
+        guard usesPortraitHeight else { return landscapeNumberRowHeight }
 
         let letterRowGrowth = letterRowHeight(keyboardAreaHeight: keyboardSettingsHeight) - portraitNumberRowHeight
         return portraitNumberRowHeight + letterRowGrowth * portraitNumberRowGrowthRatio
     }
 
-    static func height(
+    public static func height(
         keyboardSettingsHeight: CGFloat,
         landscapeKeyboardHeight: CGFloat,
         suggestionBarHeight: CGFloat,
         isSuggestionBarVisible: Bool,
-        isPortrait: Bool,
+        usesPortraitHeight: Bool,
         numberRowHeight: CGFloat = 0
     ) -> Height {
         let visibleSuggestionBarHeight = isSuggestionBarVisible ? suggestionBarHeight : 0
 
-        if isPortrait {
+        if usesPortraitHeight {
             return Height(
                 keyboardViewHeight: keyboardSettingsHeight + visibleSuggestionBarHeight + numberRowHeight,
                 keyboardHStackViewHeight: keyboardSettingsHeight + numberRowHeight
@@ -77,7 +77,7 @@ public enum KeyboardHeightPolicy {
         }
     }
 
-    static func isPortrait(
+    public static func usesPortraitHeight(
         orientation: UIInterfaceOrientation,
         usesOrientation: Bool = true,
         fallbackBounds: CGRect,
@@ -85,7 +85,7 @@ public enum KeyboardHeightPolicy {
         verticalSizeClass: UIUserInterfaceSizeClass = .unspecified
     ) -> Bool {
         if !usesOrientation {
-            return isPortrait(
+            return traitUsesPortraitHeight(
                 horizontalSizeClass: horizontalSizeClass,
                 verticalSizeClass: verticalSizeClass
             ) ?? (fallbackBounds.height >= fallbackBounds.width)
@@ -97,11 +97,11 @@ public enum KeyboardHeightPolicy {
         case .landscapeLeft, .landscapeRight:
             return false
         case .unknown:
-            if let traitIsPortrait = isPortrait(
+            if let usesPortraitHeight = traitUsesPortraitHeight(
                 horizontalSizeClass: horizontalSizeClass,
                 verticalSizeClass: verticalSizeClass
             ) {
-                return traitIsPortrait
+                return usesPortraitHeight
             }
 
             return fallbackBounds.height >= fallbackBounds.width
@@ -110,7 +110,45 @@ public enum KeyboardHeightPolicy {
         }
     }
 
-    private static func isPortrait(
+    /// 설정 앱 화면의 size class로 실제 키보드와 같은 높이 규칙을 고른다. iPhone Duo 안쪽 화면은 가로여도 세로 높이 규칙이다.
+    /// iPhone의 size class는 항상 정해져 있다. 정해지지 않았으면 세로 높이 규칙을 쓴다
+    public static func usesPortraitHeight(
+        horizontalSizeClass: UIUserInterfaceSizeClass,
+        verticalSizeClass: UIUserInterfaceSizeClass
+    ) -> Bool {
+        traitUsesPortraitHeight(
+            horizontalSizeClass: horizontalSizeClass,
+            verticalSizeClass: verticalSizeClass
+        ) ?? true
+    }
+
+    /// 시스템이 키보드를 요청한 높이보다 키웠을 때 키 영역에 줄 높이.
+    ///
+    /// iPhone Duo 안쪽 화면을 반쯤 펼친 세로에서 시스템은 키보드 높이 제약(우선순위 999)을 덮어써 키보드를 키운다.
+    /// 키 영역은 아래에 붙어 있어 그대로 두면 자동완성 바 위에 빈 띠가 남으므로 늘어난 만큼 키 영역에 더한다.
+    ///
+    /// 안쪽 화면(regular×regular)에서 높이가 안정됐을 때만 다시 계산한다. 올라오는 동안, 내려가는 동안,
+    /// 회전·접기 전환 중, 높이를 다시 요청한 직후에는 시스템이 잠깐씩 다른 높이를 주므로 거기에 맞추면
+    /// 키 행이 늘었다 줄어든다. 그동안은 지금 키 영역 높이를 그대로 둔다. 높이를 다시 요청하면 키 영역도
+    /// 요청한 높이로 돌아가므로, 올라오는 동안과 전환 중에는 요청한 높이가 유지된다.
+    /// 다른 기기는 지금까지처럼 요청한 높이를 쓴다
+    static func keyAreaHeight(
+        currentKeyAreaHeight: CGFloat,
+        requestedKeyAreaHeight: CGFloat,
+        requestedKeyboardHeight: CGFloat,
+        actualKeyboardHeight: CGFloat,
+        isHeightSettled: Bool,
+        horizontalSizeClass: UIUserInterfaceSizeClass,
+        verticalSizeClass: UIUserInterfaceSizeClass
+    ) -> CGFloat {
+        guard horizontalSizeClass == .regular,
+              verticalSizeClass == .regular else { return requestedKeyAreaHeight }
+        guard isHeightSettled else { return currentKeyAreaHeight }
+
+        return requestedKeyAreaHeight + max(0, actualKeyboardHeight - requestedKeyboardHeight)
+    }
+
+    private static func traitUsesPortraitHeight(
         horizontalSizeClass: UIUserInterfaceSizeClass,
         verticalSizeClass: UIUserInterfaceSizeClass
     ) -> Bool? {
@@ -119,6 +157,10 @@ public enum KeyboardHeightPolicy {
             return true
         case (.compact, .compact), (.regular, .compact):
             return false
+        case (.regular, .regular):
+            // iPhone Duo 안쪽 화면. iOS 기본 키보드처럼 방향과 관계없이 세로 높이 규칙을 쓴다.
+            // 키보드 window는 키보드 영역만이라 bounds 비율로 넘기면 항상 가로로 판정된다
+            return true
         default:
             return nil
         }

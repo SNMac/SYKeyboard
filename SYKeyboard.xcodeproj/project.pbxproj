@@ -337,14 +337,17 @@
 				SYKeyboardCore/Presentation/Utils/Policies/ClipboardImagePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/CursorDragAccelerationPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardColumnWidthPolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardFrameInsetsPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardGesturePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardHeightPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardLanguageModePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardPeriodShortcutPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardPresentationStatePolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSafeAreaPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSelectDirectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSentTextDetectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSmartInputPolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSplitLayoutPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSuggestionSelectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSymbolInputPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardTextInteractionPolicy.swift,
@@ -374,6 +377,7 @@
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardNumberRow.swift,
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardRowHStackView.swift,
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardSpacer.swift,
+				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardSplitViews.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/CursorDragIndicatorView.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/DeleteConfirmOverlayView.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/KeyboardSelectOverlayView.swift,
@@ -445,14 +449,17 @@
 				SYKeyboardCore/Presentation/Utils/Policies/ClipboardImagePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/CursorDragAccelerationPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardColumnWidthPolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardFrameInsetsPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardGesturePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardHeightPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardLanguageModePolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardPeriodShortcutPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardPresentationStatePolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSafeAreaPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSelectDirectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSentTextDetectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSmartInputPolicy.swift,
+				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSplitLayoutPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSuggestionSelectionPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardSymbolInputPolicy.swift,
 				SYKeyboardCore/Presentation/Utils/Policies/KeyboardTextInteractionPolicy.swift,
@@ -482,6 +489,7 @@
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardNumberRow.swift,
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardRowHStackView.swift,
 				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardSpacer.swift,
+				SYKeyboardCore/Presentation/View/Components/Frames/KeyboardSplitViews.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/CursorDragIndicatorView.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/DeleteConfirmOverlayView.swift,
 				SYKeyboardCore/Presentation/View/Components/Overlays/KeyboardSelectOverlayView.swift,
@@ -1686,7 +1694,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1733,7 +1741,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (

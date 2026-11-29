@@ -85,7 +85,7 @@ struct KeyboardNumberRowLayoutTests {
                 name: "세로",
                 numberRowHeight: KeyboardHeightPolicy.numberRowHeight(
                     isEnabled: true,
-                    isPortrait: true,
+                    usesPortraitHeight: true,
                     keyboardSettingsHeight: DefaultValues.keyboardHeight
                 ),
                 // keyboardHStackView(240 + 52.75)에서 프레임 여백 4를 뺀 높이
@@ -170,6 +170,31 @@ struct KeyboardNumberRowLayoutTests {
         view.isShifted = true
         #expect(qButton.type.primaryKeyList == ["Q"])
         #expect(qButton.type.secondaryKey == "q")
+    }
+
+    @Test("숫자 행이 켜진 쿼티의 보조 키 라벨은 터치 영역이 넓은 양 끝 키(a·l·z·m)에서도 보이는 키 안에 있다")
+    func test쿼티_보조키라벨_보이는키안() throws {
+        let view = makeQwerty(showsNumberRow: true)
+        view.updateNumberRowHeight(Self.defaultPortraitNumberRowHeight)
+        view.frame = CGRect(x: 0, y: 0, width: 375, height: 288.75)
+
+        for isShifted in [false, true] {
+            view.isShifted = isShifted
+            view.layoutIfNeeded()
+
+            // 분할 자판에서만 보이는 경계 키 복제본(G·V)은 평소 숨겨져 있으므로 뺀다
+            let labeledButtons = view.totalTextInterableButtonList
+                .compactMap { $0 as? PrimaryKeyButton }
+                .filter { !$0.isHidden && !($0.secondaryKeyLabel.text ?? "").isEmpty }
+            #expect(labeledButtons.count == 26)
+
+            for button in labeledButtons {
+                let key = button.backgroundView.convert(button.backgroundView.bounds, to: view)
+                let label = button.secondaryKeyLabel.convert(button.secondaryKeyLabel.bounds, to: view)
+                #expect(key.contains(label),
+                        "\(button.type.primaryKeyList) 라벨 \(label)이 보이는 키 \(key) 밖에 있음")
+            }
+        }
     }
 
     @Test("숫자 행이 켜진 두벌식은 쌍자음·ㅒㅖ 자리만 보조 키가 생김")

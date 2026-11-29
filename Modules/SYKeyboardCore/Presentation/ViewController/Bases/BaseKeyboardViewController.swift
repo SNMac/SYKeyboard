@@ -24,6 +24,9 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     /// Preview 모드 플래그 변수
     public static var isPreview: Bool = false
+    /// 키보드 뷰의 layout margin에 safe area를 더할지 여부.
+    /// 앱 미리보기는 iPhone Duo 세로 바 safe area까지 늘려 배치되므로, 좌우 safe area가 없는 실제 키보드 window와 같은 폭이 되도록 더하지 않는다
+    static var insetsLayoutMarginsFromSafeArea: Bool { !isPreview }
     final public var previewOneHandedMode: OneHandedMode = .center
     public var onPreviewOneHandedModeChanged: ((OneHandedMode) -> Void)?
 
@@ -144,6 +147,23 @@ open class BaseKeyboardViewController: UIInputViewController {
     private var keyboardViewHeightConstraint: NSLayoutConstraint?
     /// `keyboardHStackView` 높이 제약 조건
     private var keyboardHStackViewHeightConstraint: NSLayoutConstraint?
+    /// `setKeyboardHeight()`가 정한 키 영역 높이. 시스템이 키보드를 키우면 여기에 늘어난 만큼을 더한다
+    private var requestedKeyboardHStackViewHeight: CGFloat?
+    /// 키보드가 다 올라왔는지(`viewDidAppear` ~ `viewWillDisappear`)
+    private var isKeyboardAppeared = false
+    /// 회전·바깥 화면 ↔ 안쪽 화면 전환 중인지
+    private var isKeyboardTransitioning = false
+    /// 키보드 높이를 다시 요청하고 시스템이 아직 반영하지 않았는지. 다음 런루프에서 풀린다
+    private var isAwaitingSystemKeyboardHeight = false
+    /// 키보드 높이가 안정됐는지. 이때만 시스템이 늘린 높이를 키 영역에 더한다(`KeyboardHeightPolicy.keyAreaHeight`)
+    private var isKeyboardHeightSettled: Bool {
+        isKeyboardAppeared && !isKeyboardTransitioning && !isAwaitingSystemKeyboardHeight
+    }
+
+    /// 힌지가 마지막으로 알려 준 접힘 상태. 힌지가 없는 기기와 iOS 27.1 미만에서는 `.unknown`에 머문다
+    private var foldState: KeyboardSplitLayoutPolicy.FoldState = .unknown
+    /// 마지막으로 적용한 분할 자판 여부. 펼치거나 접어 이 값이 바뀔 때만 애니메이션한다
+    private var appliedUsesSplitLayout = false
 
     /// 현재 반복 입력 동작 중인지 확인하는 플래그
     public var isRepeatingInput: Bool { textDeletionCoordinator.isRepeatingInput }
@@ -191,6 +211,21 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     // MARK: - UI Components
 
+    /// VC의 루트 뷰. `keyboardView`, 힌지 interaction, 전체 접근 안내는 처음 나타날 때 붙인다(`attachKeyboardViewIfNeeded()`)
+    ///
+    /// 화면에 나타나기 전에 호스트와 연결이 끊긴 키보드 VC는, 루트 뷰에 하위 뷰나 interaction이 붙어 있으면 UIKit이 해제하지 않는다.
+    /// 이런 VC가 쌓이면 확장이 메모리 한도를 넘어 종료되고 시스템 키보드로 바뀌므로 첫 표시 전에는 루트 뷰를 비워 둔다(#216).
+    /// 코드로 만든 `UIInputView`는 붙인 뷰째 해제되지 않고(#39) 일반 `UIView`로는 키보드가 뜨지 않으므로 XIB에서 불러온다
+    private lazy var rootInputView: UIInputView = {
+        let nibName = "KeyboardRootView"
+        let nib = UINib(nibName: nibName, bundle: SYKBDAssets.bundle)
+
+        guard let view = nib.instantiate(withOwner: nil, options: nil).first as? UIInputView else {
+            fatalError("bundle로부터 \(nibName)를 불러오는 데에 실패했습니다.")
+        }
+
+        return view
+    }()
     private lazy var keyboardView: KeyboardView = {
         return KeyboardView.loadFromNib(primaryKeyboardViews: primaryKeyboardViews)
     }()
@@ -268,6 +303,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     public override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         self.suggestionController = SuggestionController()
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        KeyboardDiagnostics.controllerDidInit()
     }
 
     /// - Parameters:
@@ -276,6 +312,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     public init(language: String, nGramLanguage: String? = nil) {
         self.suggestionController = SuggestionController(language: language, nGramLanguage: nGramLanguage)
         super.init(nibName: nil, bundle: nil)
+        KeyboardDiagnostics.controllerDidInit()
     }
 
     required public init?(coder: NSCoder) {
@@ -287,6 +324,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     }
 
     deinit {
+        KeyboardDiagnostics.controllerDidDeinit()
         logger.debug("\(String(describing: type(of: self))) deinit")
     }
 
@@ -297,7 +335,9 @@ open class BaseKeyboardViewController: UIInputViewController {
         let state = performanceSignposter.beginInterval("KeyboardLoadView")
         defer { performanceSignposter.endInterval("KeyboardLoadView", state) }
 
-        self.view = keyboardView
+        // 키보드 뷰는 지금 만들되 루트 뷰에는 처음 나타날 때 붙인다(`rootInputView` 참고)
+        _ = keyboardView
+        self.view = rootInputView
     }
 
     open override func viewDidLoad() {
@@ -330,15 +370,6 @@ open class BaseKeyboardViewController: UIInputViewController {
 
         updateSuggestionBarHidden()
         updateEdgeTouchSystemGesturePolicy()
-
-        // 키보드 뷰 위에 덮어야 하므로 마지막에 올린다. 앱 미리보기에서는 표시하지 않는다
-        if !BaseKeyboardViewController.isPreview, needToShowFullAccessGuide {
-            requestFullAccessOverlayView.install(
-                in: view,
-                onClose: { [weak self] in self?.keyboardExtensionLocalStateStore.isClosed = true },
-                onOpenSettings: { [weak self] url in self?.openURLThroughResponderChain(url) }
-            )
-        }
     }
 
     open override func viewWillAppear(_ animated: Bool) {
@@ -347,7 +378,9 @@ open class BaseKeyboardViewController: UIInputViewController {
 
         super.viewWillAppear(animated)
         logger.debug("viewWillAppear")
+        attachKeyboardViewIfNeeded()
         if !BaseKeyboardViewController.isPreview { setKeyboardHeight() }
+        updateSplitLayout()
         clipboardHistoryCoordinator.synchronizeIfNeeded()
         // 시뮬레이터(iOS 18.6)에서는 키보드가 나타날 때마다 새 VC라 엔진 캐시도 새로 읽지만, 같은 VC가 다시 나타나는 경우에 대비한다
         suggestionController.invalidateLearnedWordsCache()
@@ -357,6 +390,17 @@ open class BaseKeyboardViewController: UIInputViewController {
     
     open override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        // 해제 전 상태를 남겨야 경고 시점에 VC가 쌓여 있었는지 알 수 있다
+        let liveControllerCount = KeyboardDiagnostics.liveControllerCount
+        let footprint = KeyboardDiagnostics.memoryFootprintMB()
+        KeyboardDiagnostics.log(
+            "memory warning vc=\(Unmanaged.passUnretained(self).toOpaque())"
+            + " liveVCs=\(liveControllerCount) footprintMB=\(footprint.map(String.init) ?? "nil")"
+        )
+        KeyboardDiagnostics.setValue(liveControllerCount, forKey: KeyboardDiagnostics.ValueKey.liveControllerCount)
+        if let footprint {
+            KeyboardDiagnostics.setValue(footprint, forKey: KeyboardDiagnostics.ValueKey.memoryFootprintMB)
+        }
         // 언어별로 캐시해 둔 예측 엔진 중 지금 쓰지 않는 것부터 버린다
         suggestionController.releaseInactiveLanguageEngines()
         // 클립보드 패널 썸네일은 파일에서 다시 읽을 수 있다
@@ -369,15 +413,45 @@ open class BaseKeyboardViewController: UIInputViewController {
         defer { performanceSignposter.endInterval("KeyboardViewDidAppear", state) }
 
         super.viewDidAppear(animated)
-        KeyboardDiagnostics.log("keyboard appeared")
+        let liveControllerCount = KeyboardDiagnostics.liveControllerCount
+        KeyboardDiagnostics.log("keyboard appeared liveVCs=\(liveControllerCount)")
+        KeyboardDiagnostics.setValue(liveControllerCount, forKey: KeyboardDiagnostics.ValueKey.liveControllerCount)
         updateEdgeTouchSystemGesturePolicy()
+        // `viewWillAppear`에서는 window가 아직 없어 화면 방향을 모를 수 있다
+        updateSplitLayout()
+        isKeyboardAppeared = true
+        updateKeyAreaHeightForSystemKeyboardHeight()
         startDeferredSuggestionPreparationIfNeeded()
+    }
+
+    open override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // iPhone Duo 안쪽 화면을 세로로 둔 채 접힘 상태만 바꾸면 전환 콜백 없이 높이만 바뀐다
+        updateKeyAreaHeightForSystemKeyboardHeight()
     }
 
     open override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         logger.debug("viewWillTransition")
-        coordinator.animate { [weak self] _ in self?.setKeyboardHeight() }
+        isKeyboardTransitioning = true
+        coordinator.animate { [weak self] _ in
+            self?.setKeyboardHeight()
+            self?.updateSplitLayout()
+            // 바뀐 분할 배치를 회전과 함께 적용한다. 레이아웃을 미루면 회전이 끝난 뒤에야
+            // 분할이 풀리거나 생겨 한 번 더 튄다(설정 앱 미리보기에서 확인)
+            self?.view.layoutIfNeeded()
+        } completion: { [weak self] _ in
+            // 회전이 끝난 뒤의 화면 방향으로 한 번 더 맞춘다
+            self?.updateSplitLayout()
+            self?.isKeyboardTransitioning = false
+            self?.updateKeyAreaHeightForSystemKeyboardHeight()
+        }
+    }
+
+    open override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // 키 영역 여백은 safe area를 직접 반영하므로 safe area가 바뀌면 다시 정한다
+        setKeyboardHeight()
     }
 
     open override func textWillChange(_ textInput: (any UITextInput)?) {
@@ -458,6 +532,7 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isKeyboardAppeared = false
         KeyboardDiagnostics.log("keyboard will disappear")
         textDeletionCoordinator.stopRepeatInputTracking()
         clipboardHistoryCoordinator.closePanelIfNeeded()
@@ -989,6 +1064,32 @@ private extension BaseKeyboardViewController {
         setChevronButtonAction()
     }
 
+    /// 처음 나타날 때 `keyboardView`, 힌지 interaction, 전체 접근 안내를 루트 뷰에 붙인다. 그 전에 붙이면 안 되는 이유는 `rootInputView` 참고
+    func attachKeyboardViewIfNeeded() {
+        guard keyboardView.superview == nil else { return }
+
+        keyboardView.translatesAutoresizingMaskIntoConstraints = false
+        rootInputView.addSubview(keyboardView)
+        NSLayoutConstraint.activate([
+            keyboardView.topAnchor.constraint(equalTo: rootInputView.topAnchor),
+            keyboardView.leadingAnchor.constraint(equalTo: rootInputView.leadingAnchor),
+            keyboardView.trailingAnchor.constraint(equalTo: rootInputView.trailingAnchor),
+            keyboardView.bottomAnchor.constraint(equalTo: rootInputView.bottomAnchor)
+        ])
+        // 루트 뷰에 거는 interaction도 내용으로 쳐서 나타나기 전에 끊긴 VC가 해제되지 않는다(iOS 27.2 시뮬레이터 확인).
+        // `viewWillAppear`가 이 함수 다음에 `updateSplitLayout()`을 부른다
+        installHingeInteraction()
+
+        // 키보드 뷰 위에 덮어야 하므로 그 뒤에 올린다. 앱 미리보기에서는 표시하지 않는다
+        if !BaseKeyboardViewController.isPreview, needToShowFullAccessGuide {
+            requestFullAccessOverlayView.install(
+                in: rootInputView,
+                onClose: { [weak self] in self?.keyboardExtensionLocalStateStore.isClosed = true },
+                onOpenSettings: { [weak self] url in self?.openURLThroughResponderChain(url) }
+            )
+        }
+    }
+
     func setCursorDragOverlays() {
         [cursorDragIndicatorView, deleteDragIndicatorView].forEach {
             keyboardView.addSubview($0)
@@ -1003,13 +1104,16 @@ private extension BaseKeyboardViewController {
     }
 
     func setKeyboardHeight() {
+        // 미리보기 높이는 SwiftUI `frame`이 정한다. 설정 앱이 회전할 때 `viewWillTransition`에서 불려도
+        // 저장된 높이로 제약을 걸지 않는다
+        guard !BaseKeyboardViewController.isPreview else { return }
         guard let window = self.view.window else { return }
         let windowScene = window.windowScene
         let orientation = windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
 
         let isSuggestionBarVisible = !shouldHideSuggestionBar
 
-        let isPortrait = KeyboardHeightPolicy.isPortrait(
+        let usesPortraitHeight = KeyboardHeightPolicy.usesPortraitHeight(
             orientation: orientation,
             usesOrientation: usesInterfaceOrientationForKeyboardHeight,
             fallbackBounds: window.bounds,
@@ -1021,20 +1125,25 @@ private extension BaseKeyboardViewController {
         // extension이 살아 있는 동안 설정이 바뀌어도 뷰와 프레임 높이가 어긋나지 않는다
         let numberRowHeight = KeyboardHeightPolicy.numberRowHeight(
             isEnabled: primaryKeyboardViews.contains { $0.showsNumberRow },
-            isPortrait: isPortrait,
+            usesPortraitHeight: usesPortraitHeight,
             keyboardSettingsHeight: keyboardSettingsManager.keyboardHeight
         )
         updateNumberRowHeight(numberRowHeight)
+
+        keyboardView.updateKeyboardHStackSafeAreaMargins(
+            KeyboardSafeAreaPolicy.keyAreaInsets(safeAreaInsets: view.safeAreaInsets)
+        )
 
         let height = KeyboardHeightPolicy.height(
             keyboardSettingsHeight: keyboardSettingsManager.keyboardHeight,
             landscapeKeyboardHeight: KeyboardLayoutFigure.landscapeKeyboardHeight,
             suggestionBarHeight: KeyboardLayoutFigure.suggestionBarHeightWithTopSpacing,
             isSuggestionBarVisible: isSuggestionBarVisible,
-            isPortrait: isPortrait,
+            usesPortraitHeight: usesPortraitHeight,
             numberRowHeight: numberRowHeight
         )
 
+        let previousKeyboardViewHeight = keyboardViewHeightConstraint?.constant
         if let keyboardViewHeightConstraint {
             keyboardViewHeightConstraint.constant = height.keyboardViewHeight
         } else {
@@ -1044,6 +1153,7 @@ private extension BaseKeyboardViewController {
             keyboardViewHeightConstraint = heightConstraint
         }
 
+        requestedKeyboardHStackViewHeight = height.keyboardHStackViewHeight
         if let keyboardHStackViewHeightConstraint {
             keyboardHStackViewHeightConstraint.constant = height.keyboardHStackViewHeight
         } else {
@@ -1051,6 +1161,38 @@ private extension BaseKeyboardViewController {
             heightConstraint.isActive = true
             keyboardHStackViewHeightConstraint = heightConstraint
         }
+
+        // 자동완성 바 표시가 바뀌는 등 다 올라온 뒤에 높이를 다시 요청하면, 시스템이 반영하기 전까지는
+        // 키보드가 옛 높이 그대로다. 그 차이를 늘어난 높이로 보지 않도록 다음 런루프까지 기다린다
+        if isKeyboardAppeared, !isKeyboardTransitioning,
+           let previousKeyboardViewHeight, previousKeyboardViewHeight != height.keyboardViewHeight {
+            isAwaitingSystemKeyboardHeight = true
+            DispatchQueue.main.async { [weak self] in
+                self?.isAwaitingSystemKeyboardHeight = false
+                self?.updateKeyAreaHeightForSystemKeyboardHeight()
+            }
+        }
+    }
+
+    /// 시스템이 키보드를 요청한 높이보다 키웠으면 늘어난 만큼 키 영역을 키운다.
+    /// 언제 얼마나 더할지는 `KeyboardHeightPolicy.keyAreaHeight`가 정한다
+    func updateKeyAreaHeightForSystemKeyboardHeight() {
+        guard !BaseKeyboardViewController.isPreview,
+              let requestedKeyboardViewHeight = keyboardViewHeightConstraint?.constant,
+              let requestedKeyboardHStackViewHeight,
+              let keyboardHStackViewHeightConstraint else { return }
+
+        let keyAreaHeight = KeyboardHeightPolicy.keyAreaHeight(
+            currentKeyAreaHeight: keyboardHStackViewHeightConstraint.constant,
+            requestedKeyAreaHeight: requestedKeyboardHStackViewHeight,
+            requestedKeyboardHeight: requestedKeyboardViewHeight,
+            actualKeyboardHeight: view.bounds.height,
+            isHeightSettled: isKeyboardHeightSettled,
+            horizontalSizeClass: traitCollection.horizontalSizeClass,
+            verticalSizeClass: traitCollection.verticalSizeClass
+        )
+        guard keyboardHStackViewHeightConstraint.constant != keyAreaHeight else { return }
+        keyboardHStackViewHeightConstraint.constant = keyAreaHeight
     }
 
     var usesInterfaceOrientationForKeyboardHeight: Bool {
@@ -1390,6 +1532,67 @@ private extension BaseKeyboardViewController {
 
     func updateOneHandModekeyboard() {
         keyboardView.updateOneHandedMode(currentOneHandedMode)
+        // 한 손 모드를 켜거나 끄면 분할 여부도 바뀐다
+        updateSplitLayout()
+    }
+
+    /// 접힘 상태·화면 방향·한 손 모드로 분할 자판 여부를 정해 적용한다
+    /// 분할 자판 여부를 정해 키보드 뷰에 적용한다.
+    ///
+    /// `animated`이면 iOS 기본 키보드처럼 반쪽이 미끄러지며 나뉘고 합쳐진다. 분할 여부가 그대로이면
+    /// (반쯤 펼친 세로에서 높이만 바뀌는 경우 등) 애니메이션 없이 바로 적용한다
+    func updateSplitLayout(animated: Bool = false) {
+        let isLandscape = view.window?.windowScene?.effectiveGeometry.interfaceOrientation.isLandscape ?? false
+        let isSplitConditionMet = KeyboardSplitLayoutPolicy.isSplitConditionMet(
+            foldState: foldState,
+            isLandscape: isLandscape
+        )
+        let usesSplitLayout = KeyboardSplitLayoutPolicy.usesSplitLayout(
+            isSplitConditionMet: isSplitConditionMet,
+            // 미리보기는 한 손 키보드 설정과 관계없이 미리보기 모드를 그대로 보여 준다
+            isOneHandedKeyboardEnabled: BaseKeyboardViewController.isPreview
+            || keyboardSettingsManager.isOneHandedKeyboardEnabled,
+            oneHandedMode: currentOneHandedMode
+        )
+        let isSplitLayoutChanged = usesSplitLayout != appliedUsesSplitLayout
+        appliedUsesSplitLayout = usesSplitLayout
+
+        guard animated, isSplitLayoutChanged, view.window != nil else {
+            keyboardView.updateSplitLayout(usesSplitLayout: usesSplitLayout, isSplitConditionMet: isSplitConditionMet)
+            return
+        }
+        // 지금 배치에서 출발하도록 밀린 레이아웃을 먼저 끝낸다
+        view.layoutIfNeeded()
+        UIView.animate(
+            withDuration: KeyboardSplitLayoutPolicy.transitionDuration,
+            delay: 0,
+            usingSpringWithDamping: KeyboardSplitLayoutPolicy.transitionSpringDamping,
+            initialSpringVelocity: 0,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
+            self.keyboardView.updateSplitLayout(usesSplitLayout: usesSplitLayout, isSplitConditionMet: isSplitConditionMet)
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    /// 힌지 상태를 받는 interaction을 붙인다.
+    ///
+    /// iOS 27.1 iPhone Duo 시뮬레이터에서는 키보드 확장에 힌지 업데이트가 오지 않고(설정 앱 미리보기에는 온다),
+    /// 실기기에서는 확인하지 못했다. 업데이트가 오지 않으면 `.unknown`에 머물러 분할하지 않는다
+    func installHingeInteraction() {
+        guard #available(iOS 27.1, *) else { return }
+        let interaction = UIHingeInteraction { [weak self] _, update in
+            self?.foldStateDidChange(KeyboardSplitLayoutPolicy.FoldState(hingeStatus: update.hinge?.status))
+        }
+        view.addInteraction(interaction)
+    }
+
+    func foldStateDidChange(_ newFoldState: KeyboardSplitLayoutPolicy.FoldState) {
+        // 펼치는 동안 같은 상태가 여러 번 연달아 온다
+        guard newFoldState != foldState else { return }
+        logger.debug("접힘 상태 변경: \(String(describing: newFoldState))")
+        foldState = newFoldState
+        updateSplitLayout(animated: true)
     }
 
     func updateShowingKeyboard() {
@@ -1932,3 +2135,18 @@ extension BaseKeyboardViewController: TextDeletionHost {
 // MARK: - UndoRedoHost
 
 extension BaseKeyboardViewController: UndoRedoHost {}
+
+// MARK: - Fold State
+
+@available(iOS 27.1, *)
+private extension KeyboardSplitLayoutPolicy.FoldState {
+    init(hingeStatus: UIHinge.Status?) {
+        switch hingeStatus {
+        case .closed: self = .closed
+        case .partiallyOpen: self = .partiallyOpen
+        case .fullyOpen: self = .fullyOpen
+        case .unknown, .none: self = .unknown
+        @unknown default: self = .unknown
+        }
+    }
+}

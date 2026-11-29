@@ -220,10 +220,11 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 
 ## 코드 스타일
 
-- Swift 5 프로젝트이며 Xcode 26 이상을 기준으로 한다. 현재 production 코드가
+- Swift 5 프로젝트이며 Xcode 27.1 이상을 기준으로 한다. 현재 production 코드가
+  iPhone Duo 힌지 API(`UIHingeInteraction`, `UIHinge.Status`) 등 iOS 27.1 SDK 심볼과
   `UIGlassEffect` 등 iOS 26 SDK 심볼을 직접 참조하므로, `#available`만으로
-  Xcode 16 SDK 컴파일 호환성이 생기지 않는다. `SYKeyboardAssets` 패키지는
-  `swift-tools-version: 6.0`을 사용한다.
+  그보다 낮은 Xcode SDK에서 컴파일되지 않는다. Xcode Cloud 워크플로도 27.1 이상을 쓴다.
+  `SYKeyboardAssets` 패키지는 `swift-tools-version: 6.0`을 사용한다.
 - deprecated API의 신규 사용은 지양하고, 현재 지원되는 권장 API를 우선한다. 기존 deprecated API를 수정할 때도 변경 범위와 호환성을 확인해 가능한 경우 권장 대체 API로 전환한다.
 - 기존 스타일처럼 `// MARK: -` 섹션, 명확한 접근 제어, 짧은 한국어 주석을 유지한다.
 - Swift, Foundation, UIKit, SwiftUI가 제공하는 표준 API를 우선 사용한다. 예를 들어 UIKit gesture의 위치/속도처럼 프레임워크가 직접 제공하는 값이 있으면 별도 프레임워크 import나 직접 계산보다 이를 먼저 검토한다.
@@ -396,6 +397,18 @@ VC와 Coordinator 4개의 횟수가 N으로 같아야 한다. VC 줄은 `BaseKey
 시뮬레이터 extension 프로세스에 붙지 않는다(2026-10-09: `Failed to get DYLD info for task`, `libmalloc hasn't been initialized`).
 누수 0건 확인은 실기기 Instruments로 하고, 시뮬레이터에서는 위 `deinit` 횟수 일치를 근거로 적는다.
 단위 테스트에서 `UIWindow`에 올렸던 VC는 참조를 놓은 뒤 `RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))`를 돌려야 해제된다.
+
+**키보드를 내리는 경로만으로는 부족하다. 나타나기 전에 끊기는 경로도 확인한다(#216).** 화면에 나타나기 전에 호스트와
+연결이 끊긴 키보드 VC는, 루트 뷰(`view`)에 하위 뷰나 interaction이 붙어 있으면 UIKit이 해제하지 않는다(빈
+`UIInputViewController`도 같음). 그래서 `BaseKeyboardViewController`의 루트 뷰는 XIB의 빈 `UIInputView`이고, `keyboardView`,
+힌지 interaction(`UIHingeInteraction`), 전체 접근 안내는 첫 `viewWillAppear`의 `attachKeyboardViewIfNeeded()`에서 붙인다.
+**`viewDidLoad` 등 첫 표시 전 경로에서 `view`에 뷰·interaction·제스처를 붙이지 않는다.** 루트를 코드로 만든 `UIInputView`로
+바꾸면 붙인 뷰째 해제되지 않고(#39), 일반 `UIView`로 바꾸면 키보드가 뜨지 않는다.
+확인은 메시지 작성 화면을 백그라운드에 둔 채 `sms:010`으로 다시 불러온 뒤, extension 로그의 UIKit `ViewServices` 줄
+(`Received request to create view controller`, `Received request to prepare operator for disconnection`,
+`Initiating deallocation for operator`)을 operator 주소로 짝지어 끊긴 VC가 모두 해제됐는지 본다. 이 줄은 Default 수준이라
+`log show`에도 남는다. 힌지 interaction은 iOS 27.1 이상에서만 설치되므로 iOS 18.6만으로는 확인이 부족하다. iOS 27.x
+시뮬레이터(앱과 키보드가 설정된 iPhone Duo 등)에서도 같은 확인을 한다.
 
 #### 호스트 앱이 뜨지도 않고 테스트가 매달리는 경우
 

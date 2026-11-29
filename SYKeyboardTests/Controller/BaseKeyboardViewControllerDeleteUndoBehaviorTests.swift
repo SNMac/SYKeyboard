@@ -180,6 +180,8 @@ struct BaseKeyboardViewControllerDeleteUndoBehaviorTests {
             let controller = TestDeleteUndoViewController()
             let window = UIWindow(frame: UIScreen.main.bounds)
             window.addSubview(controller.view)
+            // 키보드 뷰·힌지 interaction·전체 접근 안내는 첫 표시 때 루트에 붙으므로 그 상태까지 만든다
+            controller.viewWillAppear(false)
             let deleteButton = controller.primaryView.deleteButton
             let gesture = makeGestureController()
 
@@ -213,9 +215,9 @@ private final class TestDeleteUndoViewController: BaseKeyboardViewController {
         proxy
     }
 
-    /// `loadView`가 `view`에 넣는 `KeyboardView`의 후보 바. VC의 `suggestionBarView`는 private이라 뷰 계층으로 얻는다
+    /// 자판이 들어 있는 `KeyboardView`의 후보 바. VC의 `suggestionBarView`는 private이라 뷰 계층으로 얻는다
     var suggestionBar: SuggestionBarView {
-        (view as! KeyboardView).suggestionBarView
+        primaryView.enclosingKeyboardView!.suggestionBarView
     }
 
     init() {
