@@ -216,24 +216,36 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - 이미 올린 PR·이슈 본문은 통째로 다시 쓰지 않고 `scripts/gh-body-patch.py`로 바꿀 부분만 고친다. 웹에서 넣은 스크린샷 같은 내용이
   사라지지 않게 하려는 것이다. 이 도구가 바뀐 줄의 물결표와 본문을 받은 뒤의 다른 변경도 확인한다.
 - 연관된 이슈는 이 PR로 이슈가 끝나면 `- Closes #번호`, 일부만 다루거나 참조만 하면 `- #번호`로 쓴다.
+- PR을 올릴 때 연관된 이슈의 체크리스트에서 이 PR로 끝난 항목을 `scripts/gh-body-patch.py`로 체크한다.
 - Crashlytics 크래시 이슈를 고치는 PR은 연관된 이슈에 `Closes #번호`를 쓴다(`이슈 관리` > `Crashlytics 크래시 이슈`).
 - 스크린샷 항목은 화면이 바뀌는 작업에만 채운다. UI 변경이 없으면(로직·저장 형식·테스트·문서만 바뀐 경우)
   `## 📸 스크린샷` 섹션을 표까지 통째로 빼고 PR을 올린다. 빈 표나 `-`로 남기지 않는다.
 - 검증 항목에는 실제 실행한 빌드/테스트 명령과 결과를 적고, 실행하지 못한 항목은 이유를 함께 남긴다.
+- **PR을 만든 뒤 리뷰가 실제로 돌았는지 리뷰 본문으로 확인한다.** Copilot 리뷰는 할당량이 모자라면 리뷰하지 못했다는 한 줄만 남기므로,
+  리뷰 건수만 보면 리뷰를 받은 것처럼 보인다(#223 등 2026-10\~12의 여러 PR이 그렇게 머지됐다). 돌지 않았으면 사용자에게 알리고
+  로컬 `/code-review`로 대신할지 확인한다.
+
+  ```sh
+  gh pr view <번호> --json reviews --jq '.reviews[] | "\(.author.login): \(.body[0:80])"'
+  ```
 - **PR을 올리기 전과 머지하기 전에, 대상 브랜치 이력에서 의미가 있는 커밋만 남도록 브랜치를 정리한다.** PR은 merge commit으로
   합쳐져 브랜치의 커밋이 그대로 `develop` 이력이 되므로, 정리는 머지 전에 PR 브랜치에서 끝낸다.
   - 남기는 커밋: 그 자체로 한 가지 목적을 끝낸 변경. `fix`·`test`·`docs`로 나눈 커밋은 각각 남긴다.
   - 합치는 커밋: 리뷰 반영, 오타·누락 보완, 되돌린 시도, WIP. 고치는 대상 커밋에 합친다. 리뷰 중에 쌓인 보완 커밋도 머지 전에 다시 합친다.
   - 최신 `develop`은 머지 커밋으로 가져오지 않고 리베이스로 따라간다.
-  - 보완은 `git commit --fixup=<대상 커밋>`으로 쌓고 아래처럼 합친다(`-i` 없이 동작한다). 합치기 전후의 내용이 같아야 한다.
+  - 보완은 `git commit --fixup=<대상 커밋>`으로 쌓고 아래처럼 합친다(`-i` 없이 동작한다). 브랜치가 더한 변경이 합치기 전후로 같아야 한다.
 
     ```sh
     BEFORE=$(git rev-parse HEAD)
     git rebase --autosquash origin/develop
     git log --oneline origin/develop..HEAD      # develop에 남을 커밋 목록
-    git diff "$BEFORE" HEAD                      # 리베이스로 따라온 develop 변경 말고는 비어 있어야 한다
+    # 브랜치가 더한 변경의 지문. 두 줄의 값이 같아야 한다(그사이 develop이 움직였어도 같다)
+    git diff -U0 origin/develop..."$BEFORE" | git patch-id --stable
+    git diff -U0 origin/develop...HEAD | git patch-id --stable
     git push --force-with-lease                  # 이미 올린 PR 브랜치일 때
     ```
+
+    `-U0`을 빼면 주변 줄까지 지문에 들어가, `develop`이 근처 줄을 바꾼 것만으로 값이 달라진다.
 
 ## 코드 스타일
 
