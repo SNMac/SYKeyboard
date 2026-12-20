@@ -271,6 +271,8 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   `Presentation/`(앱 타깃)으로 나뉜다.
 - `SYKeyboardAssets/`: XIB와 색상 asset을 제공하는 로컬 SPM 패키지.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
+- `.claude/`: Claude Code 프로젝트 설정과 hook. `develop`·`main`에 커밋하거나 push하려는 Bash 명령은
+  `.claude/hooks/confirm-protected-branch.py`가 진행 전에 확인을 묻는다(막지는 않는다).
 - `scripts/`: 커밋 전 규칙 검사와 작업 보조 도구. `scripts/sim/`: 시뮬레이터에서 실제 키보드를 확인하는 도구.
   `.githooks/`: `core.hooksPath`로 켜는 git hook.
 - `docs/architecture/`: 현재 아키텍처 설명.
