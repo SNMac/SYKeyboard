@@ -480,6 +480,9 @@ open class BaseKeyboardViewController: UIInputViewController {
             clipboardHistoryCoordinator.closePanelIfNeeded()
             clipboardHistoryCoordinator.synchronizeIfNeeded()
         }
+        // 이 콜백이 끝나면 UIKit이 XPC 스레드에서 문서 상태를 교체한 뒤 `textDidChange`를 보낸다.
+        // 그 사이에 걸린 반복 틱은 프록시를 건드리지 않고 `textDidChange` 끝으로 미룬다(#218)
+        textDeletionCoordinator.beginAwaitingTextDidChange()
     }
 
     open override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -520,6 +523,9 @@ open class BaseKeyboardViewController: UIInputViewController {
             ) {
                 updateSuggestions()
             }
+            // `textWillChange` 뒤로 미뤄 둔 반복 틱을 실행한다. 이 콜백의 다른 처리가 모두 끝난 뒤여야 한다.
+            // 같은 캐시 범위 안이라 위에서 읽은 문맥을 다시 읽지 않는다
+            textDeletionCoordinator.finishAwaitingTextDidChange()
         }
     }
     
@@ -1773,6 +1779,9 @@ extension BaseKeyboardViewController {
 
     final public func performRepeatTextInteraction(for button: TextInteractable) {
         guard self.view.window != nil else { return }
+        // `textWillChange`와 `textDidChange` 사이의 틱은 문서 상태 교체와 겹치므로 `textDidChange` 뒤로 미룬다(#218).
+        // 반복을 멈추는 것이 아니다. 키보드가 쓴 글자마다 콜백을 보내는 입력창에서도 반복은 이어진다
+        guard !textDeletionCoordinator.deferRepeatTickIfAwaitingTextDidChange(for: button) else { return }
 
         // 틱 하나에서 같은 프록시 값을 다시 읽지 않는다. 반복 중 문서 상태 교체와 겹친 읽기는 크래시한다(#198, #200)
         textDocument.withReadCaching {

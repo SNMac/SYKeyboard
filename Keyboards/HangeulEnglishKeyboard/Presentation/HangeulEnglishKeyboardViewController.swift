@@ -88,5 +88,8 @@ private extension HangeulEnglishKeyboardViewController {
         KeyboardDiagnostics.recordValue = { value, key in
             Crashlytics.crashlytics().setCustomValue(value, forKey: key)
         }
+        KeyboardDiagnostics.recordNonFatal = { error in
+            Crashlytics.crashlytics().record(error: error)
+        }
     }
 }

@@ -83,6 +83,13 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
 `textDocumentProxy`라는 이름은 `BaseKeyboardViewController.swift`에서 `textDocument`를 만드는 한 줄에만 나온다.
 `scripts/check-conventions.sh`가 커밋 전에 검사한다.
 
+**`textWillChange` 반환과 `textDidChange` 진입 사이에는 텍스트 프록시를 읽지도 쓰지도 않는다(#218).**
+UIKit이 그 사이에 XPC 스레드에서 잠금 없이 문서 상태를 교체해, 이때의 접근은 `_controllerState`에서 크래시한다.
+두 콜백 안은 XPC 스레드가 메인 스레드를 기다리므로 안전하다. 반복 타이머 틱은 `TextDeletionCoordinator`가
+`textDidChange` 끝으로 미룬다(`beginAwaitingTextDidChange()` → `deferRepeatTickIfAwaitingTextDidChange(for:)` →
+`finishAwaitingTextDidChange()`). 프록시를 건드리는 타이머 경로를 새로 넣을 때는 같은 대기를 거치게 하고,
+`textWillChange`가 오면 반복을 멈추는 방식으로 풀지 않는다. 키보드가 쓴 글자마다 콜백을 보내는 입력창에서 반복이 끊긴다(#198).
+
 ## 작업 원칙
 
 - **기존 구조와 네이밍을 먼저 따른다. 불필요한 아키텍처 변경이나 대규모 이동은 하지 않는다.**
@@ -141,6 +148,17 @@ Notion 행과 Crashlytics 이슈를 정리하므로, **사람이 할 일은 수�
 - `대기` 행의 근거 파일이 `분석 기준 커밋` 뒤에 바뀌면(`근거 코드 변경`에 값이 있는 행) `승인`해도 게시되지 않고 보류되며,
   다음 09:17 KST triage가 최신 `develop`으로 다시 분석하면서 `결정`이 비워진다. 그런 행은 재분석 결과를 본 뒤 결정한다.
   판정 규칙과 실행 일정은 봇 저장소(`SNMac/SYKeyboard-triage-bot`) README의 `운영`에 있다.
+
+### Crashlytics 비치명 이벤트
+
+진단 로그와 custom key는 크래시 리포트에 붙어서만 올라간다. 크래시 없이 지나간 이상 상태가 현장에서 일어나는지 보려면
+`KeyboardDiagnostics.reportNonFatal(_:info:)`로 비치명 이벤트를 보낸다(첫 사례: #218의 `textDidChange` 대기 상한 초과).
+
+- 가정이 깨졌거나 보호가 풀린 경우만 보낸다. 반복 틱 미룸 같은 정상 동작은 보내지 않는다.
+- 이벤트는 종류(`NonFatalEvent.code`)마다 프로세스에서 한 번만 나간다. Crashlytics가 호출 스레드의 스택을 수집하고
+  세션마다 최근 8개만 보관하기 때문이다. 이슈는 domain과 code로 묶이므로 배포한 `code`는 바꾸지 않고 새 종류는 새 `code`로 추가한다.
+- 진단 로그와 같이 입력 텍스트, 그 일부, 정확한 길이를 넣지 않는다. 횟수와 시간은 `bucket`·`elapsedBucket` 구간으로 넣는다.
+- **분류 봇은 `FATAL`만 가져온다.** 비치명 이슈는 Notion 행과 GitHub Issue로 넘어오지 않으므로 Crashlytics 콘솔에서 직접 본다.
 
 ## Agent skills
 

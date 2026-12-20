@@ -82,10 +82,23 @@ final class TextDeletionCoordinator {
     private var deletePanBoundaryState = DeletePanBoundaryState()
     /// 다음 `deleteText()`가 undo에 기록할 삭제 문자열(삭제 버튼 팬 제스처가 모델에서 정한 값)
     private var deletePanDeletedTextOverride: String?
+    /// 마지막 `textWillChange` 시각. 짝이 되는 `textDidChange`를 받으면 `nil`로 돌아간다.
+    /// UIKit이 그 사이에 XPC 스레드에서 문서 상태를 교체하므로 반복 틱은 프록시를 건드리지 않는다(#218)
+    private var textWillChangeTime: CFTimeInterval?
+    /// `textDidChange`를 기다리느라 미뤄 둔 반복 틱의 버튼. 틱이 여러 번 걸려도 한 번만 실행한다
+    private weak var deferredRepeatTickButton: TextInteractable?
+    /// 반복 타이머를 시작할 때의 입력창. 미뤄 둔 틱을 실행하기 전에 타이머 틱과 같은 확인을 하는 데 쓴다
+    private var repeatStartedInputIdentifier: ObjectIdentifier?
+    /// 이번 반복에서 `textDidChange` 뒤로 미룬 틱 수(진단 로그용)
+    private var repeatInputDeferredTickCount = 0
+    /// 이번 반복에서 대기 상한 초과를 진단 기록에 이미 남겼는지. 반복마다 한 줄만 남긴다
+    private var didLogWaitLimitExceededInRepeat = false
 
     private let deleteDragIndicatorView: CursorDragIndicatorView
     private let suggestionController: SuggestionService
     private let keyboardSettingsManager: UserDefaultsManager
+    /// `textDidChange`를 기다린 시간을 재는 시계. 테스트가 대기 상한을 넘기려고 바꿔 넣는다
+    private let currentTime: () -> CFTimeInterval
     private weak var host: TextDeletionHost?
 
     // MARK: - Initializer
@@ -94,12 +107,14 @@ final class TextDeletionCoordinator {
         deleteDragIndicatorView: CursorDragIndicatorView,
         suggestionController: SuggestionService,
         keyboardSettingsManager: UserDefaultsManager,
-        host: TextDeletionHost
+        host: TextDeletionHost,
+        currentTime: @escaping () -> CFTimeInterval = CACurrentMediaTime
     ) {
         self.deleteDragIndicatorView = deleteDragIndicatorView
         self.suggestionController = suggestionController
         self.keyboardSettingsManager = keyboardSettingsManager
         self.host = host
+        self.currentTime = currentTime
     }
 
     deinit {
@@ -131,6 +146,80 @@ final class TextDeletionCoordinator {
         )
         processDeleteMutationCallbackOutcome(deleteMutationOutcome)
         resumePendingDeletePanBoundaryIfNeeded()
+    }
+
+    /// `textWillChange` 처리 끝에서 VC가 부른다. 짝이 되는 `textDidChange`가 올 때까지 반복 틱을 미룬다
+    func beginAwaitingTextDidChange() {
+        textWillChangeTime = currentTime()
+    }
+
+    /// `textDidChange` 처리 끝에서 VC가 부른다. 미뤄 둔 반복 틱이 있으면 지금 한 번 실행한다.
+    /// 콜백 안에서는 UIKit의 XPC 스레드가 멈춰 있어 프록시를 건드려도 문서 상태 교체와 겹치지 않는다
+    func finishAwaitingTextDidChange() {
+        textWillChangeTime = nil
+        guard let button = deferredRepeatTickButton else { return }
+        deferredRepeatTickButton = nil
+        // 타이머 틱이 거치는 확인을 그대로 거친다. 입력창은 `textDidChange`에서 바뀐 것으로 드러날 수 있다
+        guard KeyboardTextInteractionPolicy.shouldContinueRepeatInput(
+            startedInputIdentifier: repeatStartedInputIdentifier,
+            currentInputIdentifier: currentTextInputIdentifier
+        ), let host, host.isViewInWindow else {
+            logger.debug("미뤄 둔 반복 틱을 버리고 반복 중단")
+            stopRepeatInputTracking()
+            return
+        }
+        logger.debug("미뤄 둔 반복 틱 실행")
+        host.performRepeatTextInteraction(for: button)
+    }
+
+    /// 반복 틱 진입에서 VC가 부른다. `textDidChange`를 기다리는 중이면 틱을 미뤄 두고 `true`를 돌려준다.
+    /// 반복은 멈추지 않는다. 미뤄 둔 틱은 `finishAwaitingTextDidChange()`가 실행하고 반복이 멈추면 버려진다
+    func deferRepeatTickIfAwaitingTextDidChange(for button: TextInteractable) -> Bool {
+        let elapsedSinceTextWillChange = textWillChangeTime.map { currentTime() - $0 }
+        guard KeyboardTextInteractionPolicy.shouldDeferRepeatTick(
+            elapsedSinceTextWillChange: elapsedSinceTextWillChange
+        ) else {
+            // 대기 상한을 넘겼으면 그만 기다린다. 늦게 온 `textDidChange`가 묵은 틱을 실행하지 않도록 함께 버린다
+            if let elapsedSinceTextWillChange {
+                recordTextDidChangeWaitLimitExceeded(elapsed: elapsedSinceTextWillChange, button: button)
+            }
+            textWillChangeTime = nil
+            deferredRepeatTickButton = nil
+            return false
+        }
+        if repeatInputDeferredTickCount == 0 {
+            // 반복이 끝날 때 남기는 `deferred=`는 반복 도중 크래시하면 리포트에 없다.
+            // 미루기가 걸린 반복이었는지 알 수 있도록 첫 미룸에 한 줄을 남긴다
+            KeyboardDiagnostics.log("repeatInput first tick deferred")
+        }
+        deferredRepeatTickButton = button
+        repeatInputDeferredTickCount += 1
+        logger.debug("반복 틱을 textDidChange 뒤로 미룸")
+        return true
+    }
+
+    /// `textWillChange` 뒤에 `textDidChange`가 오지 않은 채 반복 틱이 온 것을 남긴다. 미루기가 막지 못하는 유일한 경우다.
+    ///
+    /// 상한을 막 넘겼다면 이 틱은 문서 상태 교체와 겹칠 수 있는데도 프록시를 건드린다.
+    /// 경과 구간이 길면 반복이 없던 동안 `textDidChange` 없이 남아 있던 묵은 `textWillChange`다
+    private func recordTextDidChangeWaitLimitExceeded(elapsed: CFTimeInterval, button: TextInteractable) {
+        let elapsedBucket = KeyboardDiagnostics.elapsedBucket(elapsed)
+        let deferredBucket = KeyboardDiagnostics.bucket(repeatInputDeferredTickCount)
+        let message = "repeatInput textDidChange wait limit exceeded elapsed=\(elapsedBucket) deferred=\(deferredBucket)"
+        // `debug`와 달리 실기기에서 받아 온 로그에도 남는다
+        logger.notice("\(message, privacy: .public)")
+        if !didLogWaitLimitExceededInRepeat {
+            didLogWaitLimitExceededInRepeat = true
+            KeyboardDiagnostics.log(message)
+        }
+        KeyboardDiagnostics.reportNonFatal(
+            .repeatTickWaitLimitExceeded,
+            info: [
+                "elapsed": elapsedBucket,
+                "deferred": deferredBucket,
+                "button": String(describing: type(of: button))
+            ]
+        )
     }
 
     /// `viewWillDisappear`에서 VC가 부른다
@@ -273,10 +362,13 @@ final class TextDeletionCoordinator {
             repeatRate: keyboardSettingsManager.repeatRate
         )
         repeatInputTickCount = 0
+        repeatInputDeferredTickCount = 0
+        didLogWaitLimitExceededInRepeat = false
         KeyboardDiagnostics.log(
             "repeatInput start button=\(String(describing: type(of: button))) interval=\(repeatTimerInterval)"
         )
         let startedInputIdentifier = currentTextInputIdentifier
+        repeatStartedInputIdentifier = startedInputIdentifier
         timer = Timer.publish(every: repeatTimerInterval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self, weak button] _ in
@@ -305,6 +397,7 @@ final class TextDeletionCoordinator {
     func stopRepeatInputTracking(preservingTouchDown: Bool = false) {
         KeyboardDiagnostics.log(
             "repeatInput stop ticks=\(KeyboardDiagnostics.bucket(repeatInputTickCount))"
+            + " deferred=\(KeyboardDiagnostics.bucket(repeatInputDeferredTickCount))"
             + " preservingTouchDown=\(preservingTouchDown)"
         )
         cancelTimer()
@@ -544,6 +637,12 @@ private extension TextDeletionCoordinator {
     func cancelTimer() {
         timer?.cancel()
         timer = nil
+        // 미뤄 둔 틱이 반복이 끝난 뒤의 `textDidChange`에서 실행되면 손을 뗀 뒤에 한 번 더 입력된다
+        if deferredRepeatTickButton != nil {
+            logger.debug("미뤄 둔 반복 틱 폐기")
+        }
+        deferredRepeatTickButton = nil
+        repeatStartedInputIdentifier = nil
         logger.debug("반복 타이머 초기화")
     }
 
