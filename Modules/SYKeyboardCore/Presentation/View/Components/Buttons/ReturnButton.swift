@@ -16,6 +16,9 @@ final public class ReturnButton: SecondaryButton, TextInteractable {
     
     public let type: TextInteractableType = .returnButton
     private var currentReturnKeyType: ReturnKeyType = .default
+    /// 리턴 키 종류별로 한 번 만든 이미지.
+    /// `update(for:)`는 `textWillChange`·`textDidChange`마다 불리므로 그때마다 기호 이미지를 다시 찾지 않는다
+    private var imageCache: [ReturnKeyType: UIImage] = [:]
     
     // MARK: - Initializer
     
@@ -39,7 +42,7 @@ final public class ReturnButton: SecondaryButton, TextInteractable {
     
     func update(for returnKeyType: ReturnKeyType) {
         currentReturnKeyType = returnKeyType
-        primaryKeyListImageView.image = returnKeyType.image
+        primaryKeyListImageView.image = cachedImage(for: returnKeyType)
         
         self.configurationUpdateHandler = { [weak self] button in
             guard let self else { return }
@@ -98,6 +101,13 @@ private extension ReturnButton {
     func updateForegroundColor(_ color: UIColor?) {
         primaryKeyListLabel.textColor = color
         primaryKeyListImageView.tintColor = color
+    }
+
+    func cachedImage(for returnKeyType: ReturnKeyType) -> UIImage? {
+        if let image = imageCache[returnKeyType] { return image }
+        let image = returnKeyType.image
+        imageCache[returnKeyType] = image
+        return image
     }
 }
 
