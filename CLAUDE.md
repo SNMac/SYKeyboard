@@ -192,6 +192,8 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   - `Feat/#46 한영 통합 키보드 추가`
   - `Fix/#44 NGram 단어 중복 저장 수정`
 - PR 본문은 `.github/pull_request_template.md` 템플릿을 사용하고, 연관된 이슈·작업 내용·검증 항목을 채운다.
+- 이미 올린 PR·이슈 본문은 통째로 다시 쓰지 않고 `scripts/gh-body-patch.py`로 바꿀 부분만 고친다. 웹에서 넣은 스크린샷 같은 내용이
+  사라지지 않게 하려는 것이다. 이 도구가 바뀐 줄의 물결표와 본문을 받은 뒤의 다른 변경도 확인한다.
 - 연관된 이슈는 이 PR로 이슈가 끝나면 `- Closes #번호`, 일부만 다루거나 참조만 하면 `- #번호`로 쓴다.
 - Crashlytics 크래시 이슈를 고치는 PR은 연관된 이슈에 `Closes #번호`를 쓴다(`이슈 관리` > `Crashlytics 크래시 이슈`).
 - 스크린샷 항목은 화면이 바뀌는 작업에만 채운다. UI 변경이 없으면(로직·저장 형식·테스트·문서만 바뀐 경우)
