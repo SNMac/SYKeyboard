@@ -27,6 +27,9 @@ public enum KeyboardDiagnostics {
     /// 리포트에 마지막 값만 남는 키-값 기록. 확장 타깃에서 Crashlytics custom key로 연결한다
     public static var recordValue: ((_ value: Any, _ key: String) -> Void)?
 
+    /// 크래시 없이 지나간 이상 상태를 알리는 비치명 이벤트. 확장 타깃에서 Crashlytics `record(error:)`로 연결한다
+    public static var recordNonFatal: ((NSError) -> Void)?
+
     static func log(_ message: String) {
         record?(message)
     }
@@ -59,6 +62,41 @@ public enum KeyboardDiagnostics {
         case ..<60: return "10-60s"
         default: return "60s+"
         }
+    }
+}
+
+// MARK: - 비치명 이벤트
+
+extension KeyboardDiagnostics {
+
+    /// 비치명 이벤트 종류.
+    ///
+    /// 리포터는 `NSError`의 domain과 code로 이슈를 묶는다. 한 번 배포한 `code`는 바꾸지 않는다
+    struct NonFatalEvent {
+        let code: Int
+        let name: String
+
+        /// `textWillChange` 뒤 `textDidChange`가 대기 상한 안에 오지 않은 채 반복 틱이 왔다(#218)
+        static let repeatTickWaitLimitExceeded = NonFatalEvent(code: 1, name: "repeat tick wait limit exceeded")
+    }
+
+    static let nonFatalDomain = "SYKeyboardCore.KeyboardDiagnostics"
+
+    /// 이미 보낸 이벤트의 code
+    private static let reportedNonFatalCodes = OSAllocatedUnfairLock(initialState: Set<Int>())
+
+    /// 비치명 이벤트를 종류마다 프로세스에서 한 번만 보낸다.
+    ///
+    /// 리포터가 호출 스레드의 스택을 수집해 비싸고, 세션마다 최근 몇 개만 보관하기 때문이다.
+    /// - Parameter info: 리포트에 함께 남길 값. 로그와 같이 입력 텍스트나 정확한 길이를 넣지 않는다
+    static func reportNonFatal(_ event: NonFatalEvent, info: [String: String] = [:]) {
+        // 리포터가 없으면 보낼 곳이 없다. 한 번뿐인 기회를 쓰지 않도록 먼저 막는다
+        guard let recordNonFatal else { return }
+        guard reportedNonFatalCodes.withLock({ $0.insert(event.code).inserted }) else { return }
+
+        var userInfo: [String: Any] = info
+        userInfo[NSLocalizedDescriptionKey] = event.name
+        recordNonFatal(NSError(domain: nonFatalDomain, code: event.code, userInfo: userInfo))
     }
 }
 

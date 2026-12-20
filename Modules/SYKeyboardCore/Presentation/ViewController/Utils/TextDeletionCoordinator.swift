@@ -181,7 +181,7 @@ final class TextDeletionCoordinator {
         ) else {
             // 대기 상한을 넘겼으면 그만 기다린다. 늦게 온 `textDidChange`가 묵은 틱을 실행하지 않도록 함께 버린다
             if let elapsedSinceTextWillChange {
-                recordTextDidChangeWaitLimitExceeded(elapsed: elapsedSinceTextWillChange)
+                recordTextDidChangeWaitLimitExceeded(elapsed: elapsedSinceTextWillChange, button: button)
             }
             textWillChangeTime = nil
             deferredRepeatTickButton = nil
@@ -202,7 +202,7 @@ final class TextDeletionCoordinator {
     ///
     /// 상한을 막 넘겼다면 이 틱은 문서 상태 교체와 겹칠 수 있는데도 프록시를 건드린다.
     /// 경과 구간이 길면 반복이 없던 동안 `textDidChange` 없이 남아 있던 묵은 `textWillChange`다
-    private func recordTextDidChangeWaitLimitExceeded(elapsed: CFTimeInterval) {
+    private func recordTextDidChangeWaitLimitExceeded(elapsed: CFTimeInterval, button: TextInteractable) {
         let elapsedBucket = KeyboardDiagnostics.elapsedBucket(elapsed)
         let deferredBucket = KeyboardDiagnostics.bucket(repeatInputDeferredTickCount)
         let message = "repeatInput textDidChange wait limit exceeded elapsed=\(elapsedBucket) deferred=\(deferredBucket)"
@@ -212,6 +212,14 @@ final class TextDeletionCoordinator {
             didLogWaitLimitExceededInRepeat = true
             KeyboardDiagnostics.log(message)
         }
+        KeyboardDiagnostics.reportNonFatal(
+            .repeatTickWaitLimitExceeded,
+            info: [
+                "elapsed": elapsedBucket,
+                "deferred": deferredBucket,
+                "button": String(describing: type(of: button))
+            ]
+        )
     }
 
     /// `viewWillDisappear`에서 VC가 부른다
