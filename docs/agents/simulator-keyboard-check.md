@@ -63,11 +63,43 @@ scripts/sim/heapdiff.py 6 out/h0.json out/h1.json out/h2.json
   일시 중단되어 표현식이 돌지 않으므로 `--keep-up` 뒤에 찍는다.
 - `heapdiff.py`의 첫 인자는 스냅샷 사이에 키보드가 뜬 횟수다. `kb-cycle.sh`가 출력하는 `표시 N회`를 넣는다(`--keep-up`이면 횟수 + 1).
 - 스냅샷은 셋 이상 찍고 매 구간 늘어난 것만 본다. 첫 `kb-cycle.sh`가 준비 운동이 되어 처음 한 번만 생기는 할당이 빠진다.
-- 남은 객체의 보유자는 lldb에서 `heapaddrs <클래스 이름> <최대 개수> <파일>`로 주소를 얻어 `ptr_refs`로 따라간다
-  (`scripts/sim/heapsnap.py` 머리말, `docs/agents/leak-check.md`).
+- 늘어난 것이 무엇이고 누가 만드는지는 아래 `남은 블록과 호출 추적`으로 본다.
 - **매 구간 늘어난다고 모두 우리 누수는 아니다.** 키보드 VC 하나마다 아래가 남고 확장 프로세스가 끝나면 사라진다(2026-12-20 확인, #221).
   - `NSXPCConnection` 등: `requestSupplementaryLexicon()` 호출마다 TextInput이 lexicon 서버 연결을 새로 만들고 닫지 않는다.
     자동완성과 텍스트 대치를 둘 다 끄면 늘지 않는다. 호출을 줄이면 텍스트 대치와 연락처 이름이 늦게 반영되므로 그대로 둔다.
   - `_UITextDocumentInterface`, `_UIInputViewControllerState`, `TIDocumentState`, `TITextInputTraits`: UIKit이 VC마다 등록하고 풀지 않는다.
     빈 `UIInputViewController`에서도 같다.
   - 10240바이트 블록: objc weak 표가 커지면서 생기는 것으로, 같은 수의 5120바이트 블록이 줄어든다.
+
+## 남은 블록과 호출 추적
+
+힙 집계에서 매 구간 늘어난 것이 어떤 블록이고 누가 만드는지 볼 때 쓴다. 모두 떠 있는 키보드 확장에 lldb를 붙이므로 `--keep-up` 뒤에 부른다.
+
+```sh
+scripts/sim/kb-cycle.sh 3 --keep-up && scripts/sim/probe.sh "heapdump out/a.tsv"
+scripts/sim/kb-cycle.sh 3 --keep-up && scripts/sim/probe.sh "heapdump out/b.tsv"
+scripts/sim/kb-cycle.sh 3 --keep-up && scripts/sim/probe.sh "heapdump out/c.tsv"
+scripts/sim/dumpdiff.py 4 out/a.tsv out/b.tsv out/c.tsv --save out/kept NSXPCConnection
+scripts/sim/probe.sh "objdesc out/kept.NSXPCConnection.txt out/xpc.txt"
+scripts/sim/trace.sh 3 out/trace.txt '^-\[NSXPCConnection (init|dealloc)'
+```
+
+- `probe.sh "<명령>" …`은 lldb를 한 번 붙여 명령을 차례로 실행한다. 명령은 `scripts/sim/resprobe.py`와 `heapsnap.py`의 머리말에 있다.
+- `dumpdiff.py`는 첫 두 덤프 사이에 생겨 셋째까지 남은 블록을 그룹(클래스 이름 또는 `size:<바이트>`)별로 센다.
+  해제된 자리에 같은 종류가 다시 할당되면 남은 것으로 세어지므로, 기본으로는 `전체 개수`가 두 구간 모두 늘어난 그룹만 나온다.
+  `--save <접두어> <그룹>`은 그 그룹의 주소 목록을 `<접두어>.<그룹>.txt`로 남긴다.
+- 주소 목록이 있으면 아래로 무엇인지 가린다.
+  - `objdesc <목록> <out.txt>`: 객체의 `-description`. `NSXPCConnection`은 상대 서비스 이름까지 적는다.
+  - `oslogcats <목록|all> <out.tsv>`: `os_log` 객체의 subsystem·category. category에 주소가 든 것의 수를 함께 출력한다(#221).
+  - `viewchain <뷰 클래스> <표본 수>`: 인스턴스마다 window 유무와 superview 사슬. 뷰 계층 밖에 남은 뷰를 센다(#219).
+    Swift 클래스는 `SYKeyboardCore.SpaceButton`처럼 모듈 이름을 붙인다.
+  - `sidetables`: objc weak 표의 항목 수와 용량.
+- 보유자는 `ptr_refs`로 따라간다. 출력이 걸러지지 않게 `SIM_PROBE_VERBOSE=1`을 준다.
+
+  ```sh
+  SIM_PROBE_VERBOSE=1 scripts/sim/probe.sh "command script import lldb.macosx.heap" "ptr_refs 0x600003301220"
+  ```
+
+- `trace.sh <횟수> <out.txt> ['<패턴>' …]`은 표시·숨김을 반복하는 동안 중단점에 걸린 호출의 인자와 호출 스택을 시각과 함께 적는다.
+  패턴은 `os_log_create`(subsystem·category를 적는다)이거나 함수 이름 정규식이고, 생략하면 `os_log_create`·XPC 연결·입력 매니저 등록·
+  lexicon 요청을 본다. 중단점에 걸릴 때마다 프로세스가 잠깐 멈추므로 자주 불리는 함수는 걸지 않는다. arm64 Mac에서만 동작한다.

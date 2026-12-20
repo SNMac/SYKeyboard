@@ -45,7 +45,7 @@ tap() {
 
 xcrun simctl openurl "$UDID" "http://127.0.0.1:$HTTP_PORT/kb-cycle.html?run=$RUN&xs=$XS"
 sleep 4
-for _ in $(seq 1 "$COUNT"); do
+for ((i = 0; i < COUNT; i++)); do
     tap
     sleep "$WAIT"
 done
