@@ -1321,13 +1321,15 @@ private extension BaseKeyboardViewController {
         }
     }
 
+    /// 액션은 자기가 붙는 `button`을 약하게 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼 순환 참조가 되어
+    /// VC가 해제돼도 버튼이 하위 뷰째 남는다(#219). 버튼 종류는 기호 자판 전환으로 바뀌므로 탭 시점에 읽는다
     func addInputActionToSymbolTextInterableButton(_ button: TextInteractable) {
         addInputActionToTextInterableButton(button)
 
         switch button.type {
         case .keyButton where KeyboardSymbolInputPolicy.isApostropheKey(button.type):
-            let switchToPrimaryKeyboard = UIAction { [weak self] _ in
-                guard let self else { return }
+            let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterApostropheInput(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1339,8 +1341,8 @@ private extension BaseKeyboardViewController {
             button.addAction(switchToPrimaryKeyboard, for: .touchUpInside)
 
         case .spaceButton, .returnButton:
-            let switchToPrimaryKeyboard = UIAction { [weak self] _ in
-                guard let self else { return }
+            let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterSpaceOrReturn(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,

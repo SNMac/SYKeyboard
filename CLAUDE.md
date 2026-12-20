@@ -260,6 +260,9 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   다른 이름으로 선언하고 같은 파일의 Host 채택 extension이 한 줄로 전달하며, VC 저장 프로퍼티를 `internal`로 올리지 않는다.
   Coordinator는 `textDocument`를 저장하지 않고 호출마다 `host.textDocument`로 읽고, 클로저·타이머 sink는 `[weak self]`로 캡처하며
   `deinit`에 로그를 남긴다. 새 Coordinator는 해제 테스트(참조를 놓은 뒤 `weak == nil`)를 함께 추가한다.
+- 버튼에 `addAction`하는 `UIAction` 클로저가 그 버튼을 쓰면 `[weak button]`으로 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼
+  순환 참조가 되어, VC와 Coordinator가 해제돼도 그 버튼이 하위 뷰·제약·제스처째 남는다(#219). 버튼 종류(`button.type`)는 기호 자판
+  전환으로 바뀌므로 등록 시점 값으로 캡처하지 않고 탭 시점에 읽는다.
 
 ## 주요 디렉터리
 
@@ -279,7 +282,7 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - `Modules/HangeulKeyboardCore/Presentation/Input/`, `Modules/EnglishKeyboardCore/EnglishKeyboard/Presentation/Input/`: VC와 Domain의 경계인 InputAdapter.
 - `SYKeyboardTests/`: Swift Testing 기반 한글 오토마타/Processor/조합 상태 시나리오/Policy/View/Controller 테스트.
   `Domain/`(조합 상태·자동완성·NGram), `Processor/`, `Utils/`(Policy·제스처 컨트롤러·Coordinator 단위 테스트와 가짜 Host),
-  `View/`(키보드 뷰·레이아웃), `Controller/`(`BaseKeyboardViewController` 동작 고정·프록시 읽기 횟수), `Storage/`,
+  `View/`(키보드 뷰·레이아웃), `Controller/`(`BaseKeyboardViewController` 동작 고정·프록시 읽기 횟수·버튼 해제), `Storage/`,
   `Presentation/`(앱 타깃)으로 나뉜다.
 - `SYKeyboardAssets/`: XIB와 색상 asset을 제공하는 로컬 SPM 패키지.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
@@ -415,6 +418,12 @@ VC와 Coordinator 4개의 횟수가 N으로 같아야 한다. VC 줄은 `BaseKey
 (`HangeulEnglishKeyboardViewController` 등)으로 찍히므로, 카테고리 이름으로 거르면 VC가 빠진 채 Coordinator만 세게 된다. `leaks <pid>`와 Instruments Leaks(`xctrace record --template Leaks --device <UDID> --attach …`)는
 시뮬레이터 extension 프로세스에 붙지 않는다(2026-10-09: `Failed to get DYLD info for task`, `libmalloc hasn't been initialized`).
 누수 0건 확인은 실기기 Instruments로 하고, 시뮬레이터에서는 위 `deinit` 횟수 일치를 근거로 적는다.
+**`deinit` 횟수 일치는 VC·Coordinator·자판 뷰 단위 누수만 잡는다(#219).** VC가 정상 해제돼도 그 아래 버튼만 순환 참조로 남을 수 있고,
+이때는 횟수가 모두 맞는다. 버튼·뷰에 클로저를 붙이는 변경은 `weak` 참조로 해제를 보는 테스트
+(`BaseKeyboardViewControllerSymbolButtonReleaseTests`)로 확인한다. `leaks`와 달리 `xcrun lldb --batch -p <pid> -o … -o detach`는
+시뮬레이터 extension 프로세스에 붙으므로(2026-12-20), 남은 객체의 보유자는 `command script import lldb.macosx.heap` 뒤
+`ptr_refs <주소>`로 따라갈 수 있다. 키보드가 숨겨지면 프로세스가 일시 중단되어 표현식이 돌지 않으니 키보드를 띄워 둔 채 붙이고,
+`objc_refs`는 Swift 클래스 이름(`SYKeyboardCore.SpaceButton`)을 받지 못한다.
 단위 테스트에서 `UIWindow`에 올렸던 VC는 참조를 놓은 뒤 `RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))`를 돌려야 해제된다.
 
 **키보드를 내리는 경로만으로는 부족하다. 나타나기 전에 끊기는 경로도 확인한다(#216).** 화면에 나타나기 전에 호스트와
