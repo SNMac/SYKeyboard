@@ -149,6 +149,17 @@ Notion 행과 Crashlytics 이슈를 정리하므로, **사람이 할 일은 수�
   다음 09:17 KST triage가 최신 `develop`으로 다시 분석하면서 `결정`이 비워진다. 그런 행은 재분석 결과를 본 뒤 결정한다.
   판정 규칙과 실행 일정은 봇 저장소(`SNMac/SYKeyboard-triage-bot`) README의 `운영`에 있다.
 
+### Crashlytics 비치명 이벤트
+
+진단 로그와 custom key는 크래시 리포트에 붙어서만 올라간다. 크래시 없이 지나간 이상 상태가 현장에서 일어나는지 보려면
+`KeyboardDiagnostics.reportNonFatal(_:info:)`로 비치명 이벤트를 보낸다(첫 사례: #218의 `textDidChange` 대기 상한 초과).
+
+- 가정이 깨졌거나 보호가 풀린 경우만 보낸다. 반복 틱 미룸 같은 정상 동작은 보내지 않는다.
+- 이벤트는 종류(`NonFatalEvent.code`)마다 프로세스에서 한 번만 나간다. Crashlytics가 호출 스레드의 스택을 수집하고
+  세션마다 최근 8개만 보관하기 때문이다. 이슈는 domain과 code로 묶이므로 배포한 `code`는 바꾸지 않고 새 종류는 새 `code`로 추가한다.
+- 진단 로그와 같이 입력 텍스트, 그 일부, 정확한 길이를 넣지 않는다. 횟수와 시간은 `bucket`·`elapsedBucket` 구간으로 넣는다.
+- **분류 봇은 `FATAL`만 가져온다.** 비치명 이슈는 Notion 행과 GitHub Issue로 넘어오지 않으므로 Crashlytics 콘솔에서 직접 본다.
+
 ## Agent skills
 
 ### Issue tracker
