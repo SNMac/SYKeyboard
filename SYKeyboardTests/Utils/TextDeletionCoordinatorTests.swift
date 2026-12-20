@@ -546,6 +546,112 @@ struct TextDeletionCoordinatorTests {
     }
 }
 
+// MARK: - 반복 틱 미루기 진단 기록
+
+/// `KeyboardDiagnostics`의 리포터 훅은 전역 static이다. 훅을 바꾸는 테스트끼리 겹치지 않도록
+/// `KeyboardDiagnosticsTests`의 `.serialized` 아래에 두고, Coordinator fixture가 이 파일에 있어 선언은 여기에 둔다
+extension KeyboardDiagnosticsTests {
+
+    @Suite("반복 틱 미루기 진단 기록", .sharedUserDefaults)
+    @MainActor
+    struct RepeatTickDeferralTests {
+
+        /// 반복 시작 줄은 설정값(반복 간격)에 따라 달라지므로 뺀다
+        private func repeatInputLines(_ received: [String]) -> [String] {
+            received.filter { $0.hasPrefix("repeatInput") && !$0.hasPrefix("repeatInput start") }
+        }
+
+        @Test("첫 미룸은 반복마다 한 줄만 남고 반복 종료 줄에 미룬 횟수가 구간으로 붙음")
+        func testFirstDeferralIsLoggedOncePerRepeat() {
+            var received: [String] = []
+            KeyboardDiagnostics.record = { received.append($0) }
+            defer { KeyboardDiagnostics.record = nil }
+            let clock = TestClock()
+            let fixture = makeFixture(currentTime: { clock.now })
+            fixture.coordinator.beginRepeatInput()
+            fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+
+            // 한 번의 대기에서 두 번, 다음 대기에서 한 번 더 미룬다
+            fixture.coordinator.beginAwaitingTextDidChange()
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+            fixture.coordinator.finishAwaitingTextDidChange()
+            fixture.coordinator.beginAwaitingTextDidChange()
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+            fixture.coordinator.stopRepeatInputTracking()
+
+            #expect(repeatInputLines(received) == [
+                "repeatInput first tick deferred",
+                "repeatInput stop ticks=1-9 deferred=1-9 preservingTouchDown=false"
+            ])
+
+            // 다음 반복의 첫 미룸은 다시 남는다
+            received.removeAll()
+            fixture.coordinator.beginRepeatInput()
+            fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+            fixture.coordinator.beginAwaitingTextDidChange()
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+
+            #expect(repeatInputLines(received) == ["repeatInput first tick deferred"])
+        }
+
+        /// 비치명 이벤트는 프로세스에서 한 번만 나가므로, 리포터를 연결한 채 대기 상한을 넘기는 테스트는 이것 하나여야 한다
+        @Test("대기 상한 초과는 반복마다 한 줄, 비치명 이벤트는 프로세스에서 한 번만 남김")
+        func testWaitLimitExceededIsRecorded() {
+            var received: [String] = []
+            var nonFatalErrors: [NSError] = []
+            KeyboardDiagnostics.record = { received.append($0) }
+            KeyboardDiagnostics.recordNonFatal = { nonFatalErrors.append($0) }
+            defer {
+                KeyboardDiagnostics.record = nil
+                KeyboardDiagnostics.recordNonFatal = nil
+            }
+            let clock = TestClock()
+            let fixture = makeFixture(currentTime: { clock.now })
+            fixture.coordinator.beginRepeatInput()
+            fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+
+            // 상한 전에 한 번 미룬 뒤 textDidChange 없이 상한을 넘긴다
+            fixture.coordinator.beginAwaitingTextDidChange()
+            clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit / 2
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+            clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+            // 같은 반복에서 한 번 더 넘겨도 진단 기록은 늘지 않는다
+            fixture.coordinator.beginAwaitingTextDidChange()
+            clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit * 2
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+
+            #expect(repeatInputLines(received) == [
+                "repeatInput first tick deferred",
+                "repeatInput textDidChange wait limit exceeded elapsed=<1s deferred=1-9"
+            ])
+
+            // 다음 반복에서는 다시 남는다. 반복이 없던 동안 묵은 textWillChange는 경과 구간으로 구분된다
+            received.removeAll()
+            fixture.coordinator.beginRepeatInput()
+            fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+            fixture.coordinator.beginAwaitingTextDidChange()
+            clock.now += 90
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+
+            #expect(repeatInputLines(received) == [
+                "repeatInput textDidChange wait limit exceeded elapsed=60s+ deferred=0"
+            ])
+
+            // 세 번 넘겼어도 비치명 이벤트는 첫 번째 하나다.
+            // domain과 code로 이슈가 묶이므로 배포 뒤에는 바뀌면 안 된다. 리터럴로 고정한다
+            #expect(nonFatalErrors.count == 1)
+            let error = nonFatalErrors.first
+            #expect(error?.domain == "SYKeyboardCore.KeyboardDiagnostics")
+            #expect(error?.code == 1)
+            #expect(error?.userInfo["elapsed"] as? String == "<1s")
+            #expect(error?.userInfo["deferred"] as? String == "1-9")
+            #expect(error?.userInfo["button"] as? String == "DeleteButton")
+        }
+    }
+}
+
 // MARK: - Test Helpers
 
 @MainActor
