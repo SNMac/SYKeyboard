@@ -83,6 +83,13 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
 `textDocumentProxy`라는 이름은 `BaseKeyboardViewController.swift`에서 `textDocument`를 만드는 한 줄에만 나온다.
 `scripts/check-conventions.sh`가 커밋 전에 검사한다.
 
+**`textWillChange` 반환과 `textDidChange` 진입 사이에는 텍스트 프록시를 읽지도 쓰지도 않는다(#218).**
+UIKit이 그 사이에 XPC 스레드에서 잠금 없이 문서 상태를 교체해, 이때의 접근은 `_controllerState`에서 크래시한다.
+두 콜백 안은 XPC 스레드가 메인 스레드를 기다리므로 안전하다. 반복 타이머 틱은 `TextDeletionCoordinator`가
+`textDidChange` 끝으로 미룬다(`beginAwaitingTextDidChange()` → `deferRepeatTickIfAwaitingTextDidChange(for:)` →
+`finishAwaitingTextDidChange()`). 프록시를 건드리는 타이머 경로를 새로 넣을 때는 같은 대기를 거치게 하고,
+`textWillChange`가 오면 반복을 멈추는 방식으로 풀지 않는다. 키보드가 쓴 글자마다 콜백을 보내는 입력창에서 반복이 끊긴다(#198).
+
 ## 작업 원칙
 
 - **기존 구조와 네이밍을 먼저 따른다. 불필요한 아키텍처 변경이나 대규모 이동은 하지 않는다.**
