@@ -102,37 +102,9 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
   `reset`, 브랜치 전환, push, PR 생성 권한을 포함하지 않는다. 사용자가 명시한
   통합 순서와 브랜치/worktree 제약을 그대로 지키고, 다음 단계가 명시적으로
   요청되기 전에는 읽기 전용 확인에 머문다.
-- 자동완성 후보 목록은 `UIScrollView` 가로 스크롤이다. 터치 중재는
-  `UIScrollView` 기본 동작(`delaysContentTouches = false`, `canCancelContentTouches`)에
-  맡기고, `setScrollOffsetX` 같은 offset 직접 조작이나 거리 임계값 기반 제스처 중재를
-  되살리지 않는다.
-  **선택 방식은 후보가 넘치는지로 갈린다.** 넘쳐서 스크롤할 수 있으면 끄는 동작이
-  스크롤이므로 시작한 후보에서 떼야만 선택하는 탭 전용이다. 넘치지 않으면(수식 3칸 포함)
-  pan이 시작되지 않아 끌어도 스크롤되지 않으므로, 끌어서 고르던 기존 동작을 그대로 둔다.
-  판단은 `SuggestionBarView.allowsDragSelectionForCurrentTouch`(터치가 시작될 때의
-  `!isSuggestionAreaScrollable`) 하나뿐이고 후보 개수로 분기하지 않는다.
-  **후보 영역은 후보가 3개보다 적어도 3칸으로 보인다.** divider는 버튼 개수가 아니라 열
-  격자를 따라 그린다(`dividerCount(forSuggestionCount:)`). 빈 칸에 divider가 없으면 그
-  자리를 눌렀을 때 앞 후보가 적용될 것처럼 보인다. 맨 앞·맨 뒤에는 그리지 않는다.
-  **경계 divider는 인접한 후보가 하이라이트되면 지운다.** 어느 쪽 끝 후보를 누르고 있는지
-  구분되게 하려는 것이다. 어느 divider를 지울지는 `SuggestionDividerPolicy.clearedDividers(...)`가
-  정하고 뷰는 그 결과만 색으로 적용한다. 후보가 3칸을 채우지 못하면 마지막 후보는 오른쪽 끝
-  divider와 인접하지 않으므로 경계 판정에 쓰지 않고(`suggestionCount >= visibleColumnCount`),
-  스크롤로 뷰포트 밖에 나간 버튼은 뷰가 `isHighlightedSuggestionVisible: false`로 넘겨 걸러낸다.
-  **`applyHighlights()`를 부르면 그 뒤에 `updateDividers()`도 부른다.** `applyHighlights()`가
-  저장한 하이라이트 상태가 확정된 뒤여야 divider 색이 옳게 나온다. `updateSuggestions(currentWord:suggestions:)`를 포함해
-  네 곳 모두 이 짝을 지킨다. 지금은 호출부가 `updateSuggestions` 직후 preview 갱신을 부르며
-  색을 다시 계산하므로 깨진 화면이 보이지는 않지만, 그 순서에 기대지 않는다.
-  **터치가 진행 중인 동안에는 preview 하이라이트를 숨긴다.** 탭 전용에서 시작한 후보를
-  벗어나면 눌린 하이라이트가 사라지는데, 그때 preview가 드러나면 끌고 있는 동안 엉뚱한
-  칸이 선택된 것처럼 보인다.
-  **가장자리 표시는 두지 않는다.** iOS 26 기본 `UIScrollEdgeEffect`는 네 방향 모두
-  `isHidden`으로 끈다. 스타일(`.automatic`/`.hard`/`.soft`)로는 달라지지 않고, 켜 두면
-  좌우 효과가 후보를 덮어 글자가 뭉개진다. `CAGradientLayer` mask 페이드도 실기기 확인
-  후 제거했다. 정위치에서는 페이드 영역에 글자가 없어 아무것도 알리지 못하고, 스크롤
-  중에만 보이는 표시는 이미 스크롤 중인 사용자에게 정보가 되지 않기 때문이다.
-  `SuggestionButtonView` **안의** 긴 텍스트는 여전히 스크롤하지 않는다. 두 줄·글자
-  축소·중간 생략 동작을 유지한다.
+- 자동완성 후보 목록(`SuggestionBarView`)의 스크롤, 선택 방식, divider, 하이라이트, 가장자리 표시를 바꾸기 전에
+  `docs/architecture/자동완성 로직.md`의 `10. SuggestionBar 표시 제어`를 읽는다. 터치 중재는 `UIScrollView` 기본 동작에 맡기고,
+  선택 방식은 후보가 넘치는지(`isSuggestionAreaScrollable`) 하나로만 가른다.
 
 ## 작업 인프라
 
@@ -293,7 +265,8 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
 - `docs/architecture/`: 현재 아키텍처 설명.
 - `docs/adr/`: 되돌리기 어렵고 코드만 봐서는 이유가 드러나지 않는 결정의 기록.
-- `docs/agents/`: 에이전트 스킬(이슈 트래커·triage 라벨·도메인 문서) 설정.
+- `docs/agents/`: 에이전트 스킬(이슈 트래커·triage 라벨·도메인 문서) 설정과, 특정 상황에서만 읽는 절차 문서
+  (환경 오류 `simulator-troubleshooting.md`, 해제·누수 확인 `leak-check.md`, 테스트 기준 `test-standards.md`).
 
 ## 빌드와 테스트
 
@@ -372,190 +345,35 @@ xcodebuild test \
 
 ### 환경 오류와 코드 실패 구분
 
-샌드박스나 권한 제약이 있는 실행 환경에서는 Xcode/SwiftPM 캐시, CoreSimulator, 사용자 프로비저닝 프로파일, `~/Library/Developer/Xcode/DerivedData`, `~/Library/Caches`, `~/.cache/clang` 접근이 막힐 수 있다. 이 경우 프로젝트 코드 문제가 아니어도 `xcodebuild`가 아래와 같은 오류로 멈춘다.
+아래 증상은 **코드 실패로 기록하지 않는다.** `docs/agents/simulator-troubleshooting.md`에서 증상에 맞는 절을 따라 원인을 가리고,
+같은 명령을 다시 실행한 결과를 검증 근거로 쓴다. 최종 응답에는 환경 실패와 실제 검증 결과를 구분해 적는다.
 
-- `CoreSimulatorService connection became invalid`
-- `Operation not permitted`
-- `error opening ... ModuleCache`
-- `cannot open ... ManifestLoading`
-- `.xcresult` 접근 또는 삭제 권한 오류
-
-이 오류들은 저장소 설정만으로 해결할 수 있는 범위가 아니다. 위 패턴으로 실패하면 **코드 실패로 기록하지 않는다.** 샌드박스를 벗어난 실행 허용을 요청하거나, 사용자에게 프롬프트에서 `! <명령>`으로 직접 실행하도록 안내해 같은 명령을 다시 확인한다. 최종 응답에는 환경 실패 여부와 권한 있는 환경에서의 실제 검증 결과를 구분해서 기록한다.
-
-#### 붙여넣기 권한 알림으로 테스트가 끝나지 않는 경우
-
-테스트 호스트 앱 `SYKeyboard`는 활성화될 때 `synchronizeClipboardHistoryIfNeeded()` →
-`ClipboardHistoryPasteboardSynchronizer.synchronizeIfNeeded(...)` → `UIPasteboard.general.string`을
-읽는다. `changeCount`와 `hasStrings` 확인은 알림을 띄우지 않지만 `.string` 읽기는 띄운다.
-따라서 클립보드 기록 설정이 켜져 있고 `changeCount`가 마지막 확인값과 다르면 iOS 16 붙여넣기 권한
-알림이 뜬다. Mac과 시뮬레이터가 클립보드를 공유하므로 **Mac에서 무언가 복사한 뒤 처음 실행하는
-테스트**에서 자주 발생한다.
-
-알림에 응답하지 않으면 앱이 그 자리에서 멈추고 테스트 러너가 준비 단계에서 타임아웃한다. 컴파일
-오류 없이 아래 형태로 실패한다.
-
-- `The test runner timed out while preparing to run tests.` (`XCTHTestOperationCoordinatorErrorDomain Code=14`)
-- 병렬 실행이면 시뮬레이터 클론마다 같은 오류가 반복되고, 실패 후 `simctl diagnose`가 최대 10분간 진단 로그를 수집한다
-- 실패 원인은 `<xcresult>/Staging/1_Test/Diagnostics/.../scheduling.log`에서 확인한다
-
-**코드 실패로 기록하지 않는다.** 시뮬레이터 화면을 직접 확인해 알림에 응답하고 같은 명령을 다시
-실행한다. 화면을 볼 수 없는 실행 환경이라면 사용자에게 프롬프트에서 `! <명령>`으로 직접 실행하도록
-안내한다. `-parallel-testing-enabled NO`를 쓰면 클론이 하나만 떠서 알림도 한 번만 뜬다.
-
-같은 로그에 보이는 `[Sandbox] Could not enable Mach bootstrap, errno = 22`는 시뮬레이터에서 흔히
-나오는 노이즈다. 이 줄만 보고 샌드박스 제약으로 단정하지 말고 위 `scheduling.log`와 실제 시뮬레이터
-화면을 확인한다.
-
-#### 키보드 extension의 해제·누수 확인
-
-VC와 Coordinator는 `deinit`에 `logger.debug`를 남긴다. `.debug` 로그는 `log show`에 저장되지 않으므로 **미리** live stream을
-띄운 뒤 키보드를 내렸다 올려 횟수를 센다. subsystem은 실제로 떠 있는 extension의 번들 ID다. `AppleKeyboards` 순서와 무관하게
-Safari가 마지막에 쓴 키보드가 뜰 수 있으니 `pgrep -x HangeulKeyboard`(또는 `HangeulEnglishKeyboard`, `EnglishKeyboard`)로 먼저 확인한다.
-
-```sh
-xcrun simctl spawn <UDID> log stream --level debug \
-  --predicate 'subsystem == "github.com-SNMac.SYKeyboard.HangeulEnglishKeyboard" AND eventMessage CONTAINS "deinit"' > deinit.log &
-# 키보드를 N회 내렸다 올린 뒤. 로그 메시지의 "<타입명> deinit"을 세므로 VC·Coordinator·뷰가 모두 잡힌다
-grep -oE "\] [A-Za-z]+ deinit" deinit.log | sort | uniq -c
-```
-
-VC와 Coordinator 4개의 횟수가 N으로 같아야 한다. VC 줄은 `BaseKeyboardViewController`가 아니라 실제 클래스 이름
-(`HangeulEnglishKeyboardViewController` 등)으로 찍히므로, 카테고리 이름으로 거르면 VC가 빠진 채 Coordinator만 세게 된다.
-VC의 수명주기 로그(`loadView`, `viewDidLoad`, `viewWillAppear`, `viewDidAppear`, `deinit`)는 메시지 끝에 `<주소>`가 붙으므로,
-같은 VC의 생성과 해제를 주소로 짝지을 수 있다. `leaks <pid>`와 Instruments Leaks(`xctrace record --template Leaks --device <UDID> --attach …`)는
-시뮬레이터 extension 프로세스에 붙지 않는다(2026-10-09: `Failed to get DYLD info for task`, `libmalloc hasn't been initialized`).
-누수 0건 확인은 실기기 Instruments로 하고, 시뮬레이터에서는 위 `deinit` 횟수 일치를 근거로 적는다.
-**`deinit` 횟수 일치는 VC·Coordinator·자판 뷰 단위 누수만 잡는다(#219).** VC가 정상 해제돼도 그 아래 버튼만 순환 참조로 남을 수 있고,
-이때는 횟수가 모두 맞는다. 버튼·뷰에 클로저를 붙이는 변경은 `weak` 참조로 해제를 보는 테스트
-(`BaseKeyboardViewControllerSymbolButtonReleaseTests`)로 확인한다. `leaks`와 달리 `xcrun lldb --batch -p <pid> -o … -o detach`는
-시뮬레이터 extension 프로세스에 붙으므로(2026-12-20), 남은 객체의 보유자는 `command script import lldb.macosx.heap` 뒤
-`ptr_refs <주소>`로 따라갈 수 있다. 키보드가 숨겨지면 프로세스가 일시 중단되어 표현식이 돌지 않으니 키보드를 띄워 둔 채 붙이고,
-`objc_refs`는 Swift 클래스 이름(`SYKeyboardCore.SpaceButton`)을 받지 못한다.
-단위 테스트에서 `UIWindow`에 올렸던 VC는 참조를 놓은 뒤 `RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))`를 돌려야 해제된다.
-
-**키보드를 내리는 경로만으로는 부족하다. 나타나기 전에 끊기는 경로도 확인한다(#216).** 화면에 나타나기 전에 호스트와
-연결이 끊긴 키보드 VC는, 루트 뷰(`view`)에 하위 뷰나 interaction이 붙어 있으면 UIKit이 해제하지 않는다(빈
-`UIInputViewController`도 같음). 그래서 `BaseKeyboardViewController`의 루트 뷰는 XIB의 빈 `UIInputView`이고, `keyboardView`,
-힌지 interaction(`UIHingeInteraction`), 전체 접근 안내는 첫 `viewWillAppear`의 `attachKeyboardViewIfNeeded()`에서 붙인다.
-**`viewDidLoad` 등 첫 표시 전 경로에서 `view`에 뷰·interaction·제스처를 붙이지 않는다.** 루트를 코드로 만든 `UIInputView`로
-바꾸면 붙인 뷰째 해제되지 않고(#39), 일반 `UIView`로 바꾸면 키보드가 뜨지 않는다.
-확인은 메시지 작성 화면을 백그라운드에 둔 채 `sms:010`으로 다시 불러온 뒤, extension 로그의 UIKit `ViewServices` 줄
-(`Received request to create view controller`, `Received request to prepare operator for disconnection`,
-`Initiating deallocation for operator`)을 operator 주소로 짝지어 끊긴 VC가 모두 해제됐는지 본다. 이 줄은 Default 수준이라
-`log show`에도 남는다. 힌지 interaction은 iOS 27.1 이상에서만 설치되므로 iOS 18.6만으로는 확인이 부족하다. iOS 27.x
-시뮬레이터(앱과 키보드가 설정된 iPhone Duo 등)에서도 같은 확인을 한다.
-
-#### 호스트 앱이 뜨지도 않고 테스트가 매달리는 경우
-
-위 붙여넣기 알림과 증상이 비슷하지만 원인이 다르다. **알림 없이** CoreSimulator/`testmanagerd`가
-매달려 테스트 호스트 앱이 **실행조차 되지 않는다.** 평소 수십 초에 끝나는 명령이 몇 분씩 진행되지
-않으면 이 경우를 의심한다.
-
-구분하는 방법은 아래 순서다. 화면부터 본다.
-
-```sh
-xcrun simctl list devices booted
-xcrun simctl io <UDID> screenshot /tmp/simshot.png   # 캡처해서 직접 확인
-ps -eo etime,command | grep -E "xcodebuild test|testmanagerd" | grep -v grep
-xcrun simctl spawn <UDID> launchctl list | grep -i sykeyboard
-```
-
-- **붙여넣기 알림 케이스**: 캡처에 권한 알림이 떠 있고 호스트 앱이 그 뒤에서 멈춰 있다
-- **이 케이스**: 캡처가 **홈 화면**이고 `launchctl list`에 `SYKeyboard`가 **없다**.
-  `testmanagerd`만 오래 살아 있고, 만들어진 `.xcresult`는 `Data` 디렉터리만 있고 결과가 비어 있다
-
-**코드 실패로 기록하지 않는다.** 시뮬레이터를 재부팅하면 대개 풀린다. `erase`는 설치된 키보드
-확장과 전체 접근 허용 설정을 날리므로 쓰지 않는다.
-
-```sh
-pkill -f "xcodebuild test -project SYKeyboard.xcodeproj"
-xcrun simctl shutdown <UDID>
-xcrun simctl boot <UDID>
-```
-
-재부팅 뒤 같은 명령을 다시 돌려 정상 시간 안에 끝나는지 먼저 확인하고, 그 결과를 검증 근거로
-쓴다. 재부팅 후에도 매달리면 사용자에게 알리고 프롬프트에서 `! <명령>`으로 직접 실행하도록
-안내한다.
+- 권한·샌드박스 오류: `CoreSimulatorService connection became invalid`, `Operation not permitted`,
+  `error opening ... ModuleCache`, `cannot open ... ManifestLoading`, `.xcresult` 접근 또는 삭제 권한 오류
+- `The test runner timed out while preparing to run tests.`: 붙여넣기 권한 알림에 테스트 호스트 앱이 멈춘 경우다
+- 평소 수십 초에 끝나는 명령이 몇 분씩 진행되지 않음: 호스트 앱이 뜨지도 않고 매달린 경우다. 시뮬레이터 재부팅으로 풀고,
+  설치된 키보드와 전체 접근 설정을 지우는 `erase`는 쓰지 않는다
+- XcodeBuildMCP 세션 설정(`extraArgs`의 `-only-testing`·code coverage) 때문에 컴파일 전에 중단된 실행
 
 서브에이전트에게 build/test를 맡길 때는 이 증상을 알려 두고, 몇 분씩 매달리면 기다리지 말고
 보고하도록 지시한다. 서브에이전트는 시뮬레이터 화면을 볼 수 없어 스스로 구분하지 못한다.
 
-XcodeBuildMCP를 사용하는 경우 첫 build/test 전에 `session_show_defaults`로 project, scheme, simulator, `extraArgs`를 확인한다. 테스트에서 사용한 code coverage나 `-only-testing` 옵션이 extension 빌드에 남을 수 있으므로 scheme을 전환할 때 `extraArgs`를 명시적으로 비우거나 다시 설정한다. 세션 설정 때문에 컴파일 전에 중단된 실행은 코드 실패로 기록하지 않고, 설정을 바로잡은 같은 명령의 결과를 검증 근거로 사용한다.
+### 키보드 extension의 해제·누수 확인
+
+VC·Coordinator·뷰의 해제를 확인하거나 누수를 조사할 때는 `docs/agents/leak-check.md`를 따른다. `deinit` 횟수 세기,
+나타나기 전에 끊기는 경로(#216)의 확인, lldb로 남은 객체의 보유자를 찾는 방법이 있다.
+**`viewDidLoad` 등 첫 표시 전 경로에서 `view`에 뷰·interaction·제스처를 붙이지 않는다(#216).** 루트 뷰는 XIB의 빈 `UIInputView`로
+두고, 하위 뷰와 interaction은 첫 `viewWillAppear`의 `attachKeyboardViewIfNeeded()`에서 붙인다. 이유는 같은 문서에 있다.
 
 ## 테스트 지침
 
-- 테스트는 Swift Testing(`import Testing`, `@Suite`, `@Test`, `#expect`)을 사용한다.
-- 한글 조합 변경 시 최소한 관련 Processor 테스트와 `HangeulAutomataTests`를 확인한다.
-- 나랏글/천지인/두벌식은 동일한 기대 동작처럼 보여도 조합 상태와 스페이스 처리 규칙이 다를 수 있으므로 각각 검증한다.
-- 삭제 로직은 `composing`, `committedTail`, 보호 상태, 겹받침/겹모음 분해를 함께 확인한다.
-- UI 변경은 가능한 경우 빌드까지 확인하고, 키보드 extension은 실제 입력 앱에서 열리는 흐름까지 염두에 둔다.
-- 커서 이동, focus 전환, 텍스트 필드 탭과 관련된 변경은 실제 입력 앱에서 `textWillChange(_:)`/`textDidChange(_:)` 호출과 내부 상태 동기화를 확인한다. `selectionWillChange(_:)`/`selectionDidChange(_:)` 호출을 전제로 검증을 생략하지 않는다.
-- 테스트 개수와 통과 여부만으로 merge 가능성을 판정하지 않는다. 새 테스트는
-  가능한 한 production 진입점을 호출하고 정확한 기대값을 검증한다. production
-  코드를 호출하지 않는 helper 자체 검증, 구현을 복제한 simulator 검증,
-  `!=`만 사용하는 약한 단언, 시간 경과만으로 성공하는 테스트는 추가하지 않는다.
-- 숫자가 포함되어 있다는 이유만으로 UI 구현 테스트로 판단하지 않는다. 입력
-  임계값, 키보드 높이 계산식, 반복 타이머 하한처럼 사용자 동작과 안전성에
-  영향을 주는 정책 수치는 검증한다.
-- exact color, font, SF Symbol 이름, corner radius, effect subclass, private
-  subview 계층, `Mirror` 기반 private 상태는 unit test에서 고정하지 않는다.
-- 같은 규칙·시나리오는 가장 아래 계층(Policy > Coordinator > VC/View) 하나가
-  소유한다(`docs/adr/0003`). Policy 테스트가 임계값·경계·입력 조합의 진리표를
-  갖고, 위 계층에는 정상 경로 1개 + 경계 1개와 그 계층 고유 동작만 둔다.
-  나랏글/천지인/두벌식 간 같은 시나리오는 중복이 아니다.
-- production 동작을 검증한다고 설명하는 테스트는 해당 production 진입점을
-  호출해야 한다. helper가 결과를 직접 계산하거나 production 로직을 복제한
-  경우 통합 검증으로 인정하지 않는다.
-- production 클래스에 `ForTesting` 메서드를 추가하지 않는다. 의미 있는 상태
-  계산은 production policy로 분리하고 UI 결과는 공개된 동작으로 검증한다.
-- processor 단위 테스트는 processor 반환값을 검증하고, controller 수준의
-  committed/composing 상태 전이는 `HangeulCompositionState`를 사용한다.
-- 테스트·suite·harness 이름과 설명은 실제로 호출한 production 범위와 일치해야
-  한다. `HangeulCompositionState` harness는 ViewController 또는 자동완성 통합
-  테스트로 부르지 않고 조합/상태 동작으로 한정한다.
-- synthetic 자동완성 필드, 수동 상태 갱신, 그 결과에 대한 단언만으로는 실제
-  자동완성 검증을 주장하지 않는다. 자동완성 통합 테스트는 controller,
-  `inputBuffer`, `SuggestionController` 등 실제 production 경로를 거치며, 그렇지
-  않으면 조합/상태 동작으로 이름과 범위를 한정한다.
-- 수식 evaluator 변경은 정상 예시뿐 아니라 비유한 숫자 토큰·중간 결과, 주변
-  일반 텍스트와 구분자, `x`/`X` 경계, 반올림된 음수 0 같은 적대 입력도
-  검토한다. 전체 테스트가 통과해도 이 경계 사례를 별도로 확인한다.
-- 실제 화면, 햅틱, 사운드 또는 host 앱 상호작용이 완료 조건이면 자동 테스트와
-  빌드가 수동 관찰을 대체하지 않는다. 광고·overlay·키보드 미활성화로 관찰하지
-  못한 항목은 미확인 상태와 정확한 차단 경로를 기록하고 완료 또는
-  production-ready로 표시하지 않는다.
-- selection에서 생성한 수식 후보는 생성 당시 `selectedText`와 현재
-  `selectedText`가 정확히 일치할 때만 action을 허용한다. 현재 selection이
-  `nil`, 빈 문자열 또는 다른 문자열이면 preview, 후보 탭, 스페이스의 모든
-  수식 action을 막고, 미선택 상태에서 생성한 후보의 기존 동작은 유지한다.
-- 수식 후보 preview, 후보 탭, 스페이스는 동일한 origin-aware action 계약을
-  사용한다. 확정 대치는 `UITextDocumentProxy.insertText`를 사용하고
-  `setMarkedText`를 사용하지 않는다.
+기준은 `docs/agents/test-standards.md`에 있다. 아래 경우에 먼저 읽는다.
 
-### 테스트 경계 예시
-
-- 유지: 커서 속도별 이동 step, suggestion bar 표시 여부, 키보드 높이 계산,
-  제스처 취소 후 입력 복구
-- 제거하거나 실제 화면 검증으로 이동: 정확한 tint, blur/glass 구체 타입,
-  SF Symbol 이름, private subview 구조
-- 명시적 UI 회귀 계약: 자동완성 후보 버튼 안 텍스트의 두 줄·자동 축소·중간 생략,
-  후보 목록의 가로 스크롤 발생 조건(`contentSize.width > bounds.width`)
-- 명명 예시: `HangeulCompositionState` harness의 committed/composing 검증은
-  조합/상태 테스트이며 ViewController·자동완성 통합 테스트가 아님
-- 자동완성 통합 예시: controller 입력에서 `inputBuffer`를 거쳐
-  `SuggestionController` 결과를 확인한다. synthetic 필드 수동 갱신은
-  조합/상태 테스트로만 설명한다.
-
-새 테스트 추가 전 확인:
-
-- 이 테스트가 실패할 production 동작을 한 문장으로 설명할 수 있는가?
-- production 진입점을 실제로 호출하는가?
-- helper가 기대 결과나 상태 전이를 다시 구현하고 있지 않은가?
-- 테스트·suite·harness 이름과 설명이 실제 production 호출 범위와 일치하는가?
-- 자동완성 통합을 주장한다면 controller/`inputBuffer`/`SuggestionController`의
-  실제 production 경로를 거치는가? 아니라면 조합/상태 테스트로 한정했는가?
-- UI 구조가 바뀌어도 사용자 동작이 같으면 통과하는가?
-- 시각 속성을 고정한다면 명시된 제품 계약 또는 접근성 요구가 있는가?
+- 테스트를 추가·수정하거나 리뷰할 때. Swift Testing 사용, production 진입점 호출, 계층별 소유(`docs/adr/0003`),
+  고정하지 않는 시각 속성, 테스트 이름과 범위가 있다.
+- production 코드에 테스트를 위한 진입점이나 상태 노출을 넣으려 할 때.
+- 화면·햅틱·사운드·host 앱 상호작용이 완료 조건인 작업을 끝낼 때.
+- 한글 조합·삭제, 자동완성, 수식 evaluator, 수식 후보 action을 바꿀 때. 어떤 테스트로 무엇을 확인하는지가 있다.
 
 ## 커밋 메시지 규칙
 

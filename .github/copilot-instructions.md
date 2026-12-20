@@ -22,6 +22,7 @@
 - 현재 production 코드와 테스트를 동작 판단의 최우선 근거로 사용한다.
 - 루트 `CLAUDE.md`의 프로젝트별 제약과 명시적 제품 계약을 따른다.
 - `docs/adr/`의 ADR은 결정과 그 이유의 기록이다. 변경이 ADR과 어긋나면 해당 ADR 번호를 들어 지적한다.
+- 테스트 변경은 `docs/agents/test-standards.md`의 기준으로 본다.
 
 ## SYKeyboard 핵심 회귀 검사
 
