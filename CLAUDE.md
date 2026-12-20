@@ -263,6 +263,11 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - 버튼에 `addAction`하는 `UIAction` 클로저가 그 버튼을 쓰면 `[weak button]`으로 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼
   순환 참조가 되어, VC와 Coordinator가 해제돼도 그 버튼이 하위 뷰·제약·제스처째 남는다(#219). 버튼 종류(`button.type`)는 기호 자판
   전환으로 바뀌므로 등록 시점 값으로 캡처하지 않고 탭 시점에 읽는다.
+- `Logger`·`OSSignposter`의 category에는 객체 주소처럼 인스턴스마다 달라지는 값을 넣지 않는다. 시스템이 subsystem·category 쌍마다
+  `os_log` 객체를 만들어 프로세스가 끝날 때까지 보관하므로, 키보드를 띄울 때마다 새로 생기는 타입에서는 표시 횟수만큼 메모리가
+  쌓인다(#221). category는 `String(describing: type(of: self))`나 고정 문자열로 두고, 인스턴스를 구분해야 하면
+  `BaseKeyboardViewController`의 `instanceLogTag`처럼 로그 메시지에 넣는다.
+  확인: `grep -rnE "category:.*(toOpaque|ObjectIdentifier)" Modules Keyboards SYKeyboard` 결과가 없어야 한다.
 
 ## 주요 디렉터리
 
@@ -415,7 +420,9 @@ grep -oE "\] [A-Za-z]+ deinit" deinit.log | sort | uniq -c
 ```
 
 VC와 Coordinator 4개의 횟수가 N으로 같아야 한다. VC 줄은 `BaseKeyboardViewController`가 아니라 실제 클래스 이름
-(`HangeulEnglishKeyboardViewController` 등)으로 찍히므로, 카테고리 이름으로 거르면 VC가 빠진 채 Coordinator만 세게 된다. `leaks <pid>`와 Instruments Leaks(`xctrace record --template Leaks --device <UDID> --attach …`)는
+(`HangeulEnglishKeyboardViewController` 등)으로 찍히므로, 카테고리 이름으로 거르면 VC가 빠진 채 Coordinator만 세게 된다.
+VC의 수명주기 로그(`loadView`, `viewDidLoad`, `viewWillAppear`, `viewDidAppear`, `deinit`)는 메시지 끝에 `<주소>`가 붙으므로,
+같은 VC의 생성과 해제를 주소로 짝지을 수 있다. `leaks <pid>`와 Instruments Leaks(`xctrace record --template Leaks --device <UDID> --attach …`)는
 시뮬레이터 extension 프로세스에 붙지 않는다(2026-10-09: `Failed to get DYLD info for task`, `libmalloc hasn't been initialized`).
 누수 0건 확인은 실기기 Instruments로 하고, 시뮬레이터에서는 위 `deinit` 횟수 일치를 근거로 적는다.
 **`deinit` 횟수 일치는 VC·Coordinator·자판 뷰 단위 누수만 잡는다(#219).** VC가 정상 해제돼도 그 아래 버튼만 순환 참조로 남을 수 있고,

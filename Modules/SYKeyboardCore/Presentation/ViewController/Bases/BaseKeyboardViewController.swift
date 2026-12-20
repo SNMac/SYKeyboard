@@ -15,8 +15,11 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
+    /// 수명주기 로그에서 VC 인스턴스를 구분하는 주소 표기.
+    /// category에 넣으면 인스턴스마다 `os_log` 객체가 생겨 프로세스가 끝날 때까지 남으므로 메시지에 넣는다
+    private var instanceLogTag: String { "<\(Unmanaged.passUnretained(self).toOpaque())>" }
     private let performanceSignposter = OSSignposter(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
         category: "KeyboardLifecycle"
@@ -325,13 +328,13 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     deinit {
         KeyboardDiagnostics.controllerDidDeinit()
-        logger.debug("\(String(describing: type(of: self))) deinit")
+        logger.debug("\(String(describing: type(of: self))) deinit \(self.instanceLogTag, privacy: .public)")
     }
 
     // MARK: - Lifecycle
 
     open override func loadView() {
-        logger.debug("loadView")
+        logger.debug("loadView \(self.instanceLogTag, privacy: .public)")
         let state = performanceSignposter.beginInterval("KeyboardLoadView")
         defer { performanceSignposter.endInterval("KeyboardLoadView", state) }
 
@@ -345,7 +348,7 @@ open class BaseKeyboardViewController: UIInputViewController {
         defer { performanceSignposter.endInterval("KeyboardViewDidLoad", state) }
 
         super.viewDidLoad()
-        logger.debug("viewDidLoad")
+        logger.debug("viewDidLoad \(self.instanceLogTag, privacy: .public)")
         KeyboardDiagnostics.installConstraintConflictLogging()
         resetInputBuffer()
         setupUI()
@@ -377,7 +380,7 @@ open class BaseKeyboardViewController: UIInputViewController {
         defer { performanceSignposter.endInterval("KeyboardViewWillAppear", state) }
 
         super.viewWillAppear(animated)
-        logger.debug("viewWillAppear")
+        logger.debug("viewWillAppear \(self.instanceLogTag, privacy: .public)")
         attachKeyboardViewIfNeeded()
         if !BaseKeyboardViewController.isPreview { setKeyboardHeight() }
         updateSplitLayout()
@@ -408,7 +411,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     }
 
     open override func viewDidAppear(_ animated: Bool) {
-        logger.debug("viewDidAppear")
+        logger.debug("viewDidAppear \(self.instanceLogTag, privacy: .public)")
         let state = performanceSignposter.beginInterval("KeyboardViewDidAppear")
         defer { performanceSignposter.endInterval("KeyboardViewDidAppear", state) }
 

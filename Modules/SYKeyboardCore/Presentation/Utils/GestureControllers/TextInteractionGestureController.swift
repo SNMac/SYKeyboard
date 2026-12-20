@@ -25,7 +25,7 @@ final class TextInteractionGestureController: NSObject {
     
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
     
     private var isCursorActive: Bool = false
