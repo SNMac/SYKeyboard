@@ -80,9 +80,8 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
 쓰기 뒤에는 새 값을 읽는다. 앞·뒤 문맥 스냅샷은 `textDocument.contextSnapshot`으로 읽는다. `textDocumentProxy.insertText` 등을 직접 부르면 그 쓰기는 캐시를 비우지 않는다.
 하위 VC가 `textWillChange`/`textDidChange` 오버라이드에서 `super` 호출 뒤에 프록시를 읽으면 오버라이드 본문도
 `withReadCaching`으로 감싼다.
-확인: `grep -rn "textDocumentProxy" Modules Keyboards | grep -v -E ":[0-9]+:[[:space:]]*//"` 결과가
-`BaseKeyboardViewController.swift`에서 `textDocument`를 만드는 한 줄뿐이어야 한다. 점(`.`) 접근만 찾으면
-`(textDocumentProxy as AnyObject)`나 지역 변수에 담아 쓰는 경우를 놓친다.
+`textDocumentProxy`라는 이름은 `BaseKeyboardViewController.swift`에서 `textDocument`를 만드는 한 줄에만 나온다.
+`scripts/check-conventions.sh`가 커밋 전에 검사한다.
 
 ## 작업 원칙
 
@@ -110,6 +109,10 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
 
 - 외부 라이브러리·프레임워크·Apple SDK의 API 사용법, 설정, 버전별 차이를 확인해야 할 때 Context7 MCP로 현재 문서와 권장 사용법을 확인한다.
 - Context7 MCP가 응답하지 않거나 사용량 초과 등으로 사용할 수 없거나 필요한 정보를 찾지 못해도 작업을 중단하지 않는다. 우선 기존 지식을 바탕으로 계속 진행하고, 기존 지식만으로 해결하기 어려울 때 공식 문서를 확인한다. 최종 응답에는 Context7을 사용하지 못한 이유와, 대체 출처를 확인했다면 실제로 확인한 출처를 명시한다.
+- 기계적으로 확인할 수 있는 규칙은 `scripts/check-conventions.sh`가 검사한다(프록시 직접 접근, `Logger` category, scheme `RemotePath`,
+  마크다운 물결표). `.githooks/pre-commit`이 커밋마다 staged 변경을 검사하며, 클론마다 한 번 `git config core.hooksPath .githooks`로 켠다.
+  브랜치 전체는 `scripts/check-conventions.sh --base origin/develop`으로 본다. 새 규칙을 기계적으로 확인할 수 있으면 이 문서에 확인 명령을
+  적는 대신 그 스크립트에 검사를 더하고, 이 문서에는 규칙과 이유만 둔다.
 - 이 문서가 저장소 에이전트 지침의 단일 기준이다. `.github/copilot-instructions.md`는 GitHub Copilot 코드 리뷰 지침이며 프로젝트 구조와 일반 개발 규칙은 이 문서를 참조하므로, 이 문서의 규칙을 바꾸면 해당 항목도 함께 확인한다.
 
 ## 이슈 관리
@@ -239,7 +242,7 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   `os_log` 객체를 만들어 프로세스가 끝날 때까지 보관하므로, 키보드를 띄울 때마다 새로 생기는 타입에서는 표시 횟수만큼 메모리가
   쌓인다(#221). category는 `String(describing: type(of: self))`나 고정 문자열로 두고, 인스턴스를 구분해야 하면
   `BaseKeyboardViewController`의 `instanceLogTag`처럼 로그 메시지에 넣는다.
-  확인: `grep -rnE "category:.*(toOpaque|ObjectIdentifier)" Modules Keyboards SYKeyboard` 결과가 없어야 한다.
+  `scripts/check-conventions.sh`가 커밋 전에 검사한다.
 
 ## 주요 디렉터리
 
@@ -263,6 +266,7 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   `Presentation/`(앱 타깃)으로 나뉜다.
 - `SYKeyboardAssets/`: XIB와 색상 asset을 제공하는 로컬 SPM 패키지.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
+- `scripts/`: 커밋 전 규칙 검사와 작업 보조 도구. `.githooks/`: `core.hooksPath`로 켜는 git hook.
 - `docs/architecture/`: 현재 아키텍처 설명.
 - `docs/adr/`: 되돌리기 어렵고 코드만 봐서는 이유가 드러나지 않는 결정의 기록.
 - `docs/agents/`: 에이전트 스킬(이슈 트래커·triage 라벨·도메인 문서) 설정과, 특정 상황에서만 읽는 절차 문서
@@ -342,6 +346,7 @@ xcodebuild test \
   경우 되돌린다. `git checkout -- SYKeyboard.xcodeproj/xcshareddata/xcschemes/<이름>.xcscheme`.
   이는 "무관한 변경은 되돌리지 않는다" 원칙의 예외다. 사용자 변경이 아니라 방금 실행한
   빌드가 만든 것이기 때문이다. `RemotePath` 외의 항목이 바뀌었다면 되돌리지 말고 사용자에게 알린다.
+  `RemotePath`가 바뀐 scheme은 `scripts/check-conventions.sh`가 커밋을 막는다.
 
 ### 환경 오류와 코드 실패 구분
 
@@ -443,4 +448,4 @@ VC·Coordinator·뷰의 해제를 확인하거나 누수를 조사할 때는 `do
   GitHub 등 여러 마크다운 렌더러가 `~`로 감싼 부분을 취소선으로 바꾸므로, 한 문단에 `~`가 두 번 나오면 그 사이가
   취소선이 된다. 렌더러마다 다르게 보이지 않도록 GitHub에 올리지 않는 문서도 같은 규칙을 따른다.
   예: `약 11~13회, 약 25~30회`는 `13회, 약 25`에 취소선이 그어진다. `약 11\~13회`로 쓴다.
-  백틱 코드 표기 안의 `~`는 그대로 둔다.
+  백틱 코드 표기 안의 `~`는 그대로 둔다. 저장소 마크다운에 새로 쓴 줄은 `scripts/check-conventions.sh`가 검사한다.
