@@ -1059,4 +1059,22 @@ private extension KeyboardTextInteractionPolicyTests {
                 < 0.000_001
         )
     }
+
+    // MARK: - 문서 상태 교체 대기
+
+    @Test("반복 틱은 textWillChange 뒤 textDidChange를 기다리는 동안에만 미루고 0.2초가 지나면 미루지 않음",
+          arguments: [
+            (Double?.none, false),
+            (0.0, true),
+            (0.199, true),
+            (0.2, false),
+            (5.0, false)
+          ])
+    func testShouldDeferRepeatTick(_ elapsedSinceTextWillChange: Double?, _ expected: Bool) {
+        #expect(
+            KeyboardTextInteractionPolicy.shouldDeferRepeatTick(
+                elapsedSinceTextWillChange: elapsedSinceTextWillChange
+            ) == expected
+        )
+    }
 }

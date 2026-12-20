@@ -203,9 +203,94 @@ struct TextDeletionCoordinatorTests {
         coordinator.startRepeatInputTimer(for: fixture.button)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
         coordinator.completeAfterTextChange(currentContext: fixture.host.textDocument.contextSnapshot)
+        coordinator.beginAwaitingTextDidChange()
+        _ = coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button)
+        coordinator.finishAwaitingTextDidChange()
         coordinator.endRepeatInput(isDeleteButton: true)
 
         #expect(fixture.proxy.writes.isEmpty)
+    }
+
+    // MARK: - 문서 상태 교체 대기(#218)
+
+    @Test("textWillChange 뒤의 반복 틱은 미뤄지고 textDidChange에서 한 번만 실행됨")
+    func testRepeatTickIsDeferredUntilTextDidChange() {
+        let fixture = makeFixture()
+        fixture.coordinator.beginRepeatInput()
+        fixture.coordinator.beginAwaitingTextDidChange()
+
+        // 대기 중에 틱이 두 번 걸려도 미뤄 둔 틱은 하나다
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+        #expect(fixture.host.calls.isEmpty)
+        #expect(fixture.proxy.writes.isEmpty)
+
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.host.calls.filter { $0 == "performRepeatTextInteraction" }.count == 1)
+        #expect(fixture.proxy.writes == ["deleteBackward"])
+
+        // 대기가 끝난 뒤의 틱은 미루지 않고, textDidChange가 다시 와도 실행할 틱이 없다
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.host.calls.filter { $0 == "performRepeatTextInteraction" }.count == 1)
+        #expect(fixture.coordinator.isRepeatingInput)
+
+        fixture.coordinator.endRepeatInput(isDeleteButton: true)
+    }
+
+    @Test("미뤄 둔 반복 틱은 반복이 멈추면 버려짐")
+    func testDeferredRepeatTickIsDiscardedWhenRepeatStops() {
+        let fixture = makeFixture()
+        fixture.coordinator.beginRepeatInput()
+        fixture.coordinator.beginAwaitingTextDidChange()
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+
+        fixture.coordinator.stopRepeatInputTracking()
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.host.calls.contains("performRepeatTextInteraction") == false)
+        #expect(fixture.proxy.writes.isEmpty)
+    }
+
+    @Test("textDidChange가 대기 상한까지 오지 않으면 틱을 미루지 않고 미뤄 둔 틱도 버림")
+    func testDeferralEndsAfterWaitLimit() {
+        let clock = TestClock()
+        let fixture = makeFixture(currentTime: { clock.now })
+        fixture.coordinator.beginRepeatInput()
+        fixture.coordinator.beginAwaitingTextDidChange()
+        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit / 2
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+
+        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+
+        // 늦게 온 textDidChange가 상한 전에 미뤄 둔 묵은 틱을 실행하지 않는다
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.host.calls.contains("performRepeatTextInteraction") == false)
+        #expect(fixture.coordinator.isRepeatingInput)
+    }
+
+    @Test("미뤄 둔 틱은 textDidChange에서 입력창이 바뀐 것으로 드러나면 실행하지 않고 반복을 멈춤")
+    func testDeferredRepeatTickStopsWhenInputChangedAtTextDidChange() {
+        let fixture = makeFixture()
+        let startedInput = NSObject()
+        let changedInput = NSObject()
+        fixture.coordinator.synchronizeInputIdentifier(ObjectIdentifier(startedInput))
+        fixture.coordinator.beginRepeatInput()
+        // 타이머는 시작 입력창을 기억시키려고 만든다. 런루프를 돌리지 않으므로 틱은 오지 않는다
+        fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+        fixture.coordinator.beginAwaitingTextDidChange()
+        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+
+        fixture.coordinator.synchronizeInputIdentifier(ObjectIdentifier(changedInput))
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.host.calls.contains("performRepeatTextInteraction") == false)
+        #expect(fixture.proxy.writes.isEmpty)
+        #expect(fixture.coordinator.isRepeatingInput == false)
     }
 
     @Test("타이머와 경계 대기가 걸린 Coordinator는 참조를 놓으면 해제됨")
@@ -215,6 +300,9 @@ struct TextDeletionCoordinatorTests {
             let fixture = makeFixture()
             fixture.coordinator.beginRepeatInput()
             fixture.coordinator.startRepeatInputTimer(for: fixture.button)
+            // textDidChange를 기다리며 미뤄 둔 틱도 Coordinator를 붙잡지 않는다
+            fixture.coordinator.beginAwaitingTextDidChange()
+            _ = fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button)
             // 모델이 바닥난 상태에서 pan을 보내 줄 경계 요청과 타임아웃(asyncAfter)을 예약한다
             fixture.proxy.beforeInput = ""
             fixture.coordinator.handlePan(to: .left)
@@ -470,9 +558,14 @@ private struct Fixture {
     let button: DeleteButton
 }
 
+/// 테스트가 직접 돌리는 시계. `textDidChange` 대기 상한을 기다리지 않고 넘긴다
+private final class TestClock {
+    var now: CFTimeInterval = 0
+}
+
 /// 앞 문맥 "안녕", 선택 없음, 보이지 않는 인디케이터로 시작한다
 @MainActor
-private func makeFixture() -> Fixture {
+private func makeFixture(currentTime: @escaping () -> CFTimeInterval = CACurrentMediaTime) -> Fixture {
     let proxy = CountingTextDocumentProxy()
     let host = RecordingTextDeletionHost(proxy: proxy)
     let service = FakeSuggestionService()
@@ -482,7 +575,8 @@ private func makeFixture() -> Fixture {
         deleteDragIndicatorView: indicator,
         suggestionController: service,
         keyboardSettingsManager: .shared,
-        host: host
+        host: host,
+        currentTime: currentTime
     )
     host.coordinator = coordinator
     return Fixture(
