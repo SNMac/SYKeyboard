@@ -1,6 +1,7 @@
 # 키보드 extension의 해제·누수 확인
 
 VC·Coordinator·뷰가 해제되는지 확인하고 남은 객체의 보유자를 찾는 절차다.
+키보드 표시·숨김 반복과 lldb 힙 집계는 `scripts/sim/`의 도구로 한다(`docs/agents/simulator-keyboard-check.md`).
 
 ## 키보드를 내렸다 올리며 `deinit` 횟수 세기
 

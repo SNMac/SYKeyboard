@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>keyboard cycle</title>
+<style>
+  body { margin: 0; font: 16px -apple-system; }
+  input { font-size: 16px; width: 80%; margin: 16px; padding: 8px; }
+  #pad { position: fixed; left: 0; right: 0; top: 90px; height: 330px; background: #cde;
+         display: flex; align-items: center; justify-content: center; font-size: 26px; white-space: pre; text-align: center; }
+</style>
+<input id="f" autocomplete="off" autocorrect="off">
+<div id="pad">tap</div>
+<script>
+// 탭 한 번 = 한 사이클. 입력창에 포커스를 준 뒤 xs[i] ms 뒤에 blur한다. x<0이면 blur하지 않는다.
+// 입력창이 포커스된 동안 페이지의 다른 곳을 탭하면 Safari가 blur하므로 사이클당 탭은 한 번만 한다.
+// 시각은 /log 요청으로 서버 기록에 남긴다(응답은 404여도 된다).
+const q = new URLSearchParams(location.search);
+const xs = (q.get('xs') || '3000').split(',').map(Number);
+const run = q.get('run') || 'r';
+let i = 0, busy = false;
+const f = document.getElementById('f'), pad = document.getElementById('pad');
+function log(ev, x) {
+  fetch('/log?' + new URLSearchParams({ run, i, ev, x, t: Date.now() })).catch(() => {});
+}
+pad.addEventListener('click', () => {
+  if (busy) { log('ignored', -2); return; }
+  if (i >= xs.length) { pad.textContent = 'done ' + i; log('done', -3); return; }
+  const x = xs[i];
+  busy = true;
+  f.focus();
+  log('focus', x);
+  pad.textContent = '#' + i + ' / ' + xs.length + '\nx=' + x + 'ms';
+  if (x >= 0) {
+    setTimeout(() => { f.blur(); log('blur', x); i++; busy = false; }, x);
+  } else { i++; busy = false; }
+});
+log('load', -1);
+</script>

@@ -271,11 +271,13 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
   `Presentation/`(앱 타깃)으로 나뉜다.
 - `SYKeyboardAssets/`: XIB와 색상 asset을 제공하는 로컬 SPM 패키지.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
-- `scripts/`: 커밋 전 규칙 검사와 작업 보조 도구. `.githooks/`: `core.hooksPath`로 켜는 git hook.
+- `scripts/`: 커밋 전 규칙 검사와 작업 보조 도구. `scripts/sim/`: 시뮬레이터에서 실제 키보드를 확인하는 도구.
+  `.githooks/`: `core.hooksPath`로 켜는 git hook.
 - `docs/architecture/`: 현재 아키텍처 설명.
 - `docs/adr/`: 되돌리기 어렵고 코드만 봐서는 이유가 드러나지 않는 결정의 기록.
 - `docs/agents/`: 에이전트 스킬(이슈 트래커·triage 라벨·도메인 문서) 설정과, 특정 상황에서만 읽는 절차 문서
-  (환경 오류 `simulator-troubleshooting.md`, 해제·누수 확인 `leak-check.md`, 테스트 기준 `test-standards.md`).
+  (환경 오류 `simulator-troubleshooting.md`, 해제·누수 확인 `leak-check.md`, 실제 키보드 확인 `simulator-keyboard-check.md`,
+  테스트 기준 `test-standards.md`).
 
 ## 빌드와 테스트
 
@@ -374,6 +376,11 @@ VC·Coordinator·뷰의 해제를 확인하거나 누수를 조사할 때는 `do
 나타나기 전에 끊기는 경로(#216)의 확인, lldb로 남은 객체의 보유자를 찾는 방법이 있다.
 **`viewDidLoad` 등 첫 표시 전 경로에서 `view`에 뷰·interaction·제스처를 붙이지 않는다(#216).** 루트 뷰는 XIB의 빈 `UIInputView`로
 두고, 하위 뷰와 interaction은 첫 `viewWillAppear`의 `attachKeyboardViewIfNeeded()`에서 붙인다. 이유는 같은 문서에 있다.
+
+### 시뮬레이터에서 실제 키보드 확인
+
+시뮬레이터의 실제 키보드로 확인할 때(표시·숨김 반복, 화면 전후 비교, 확장 프로세스의 힙 집계)는 `scripts/sim/`의 도구를 쓰고,
+사용법은 `docs/agents/simulator-keyboard-check.md`를 따른다. `scripts/sim/session.sh start`로 준비하고, 끝나면 `stop`으로 되돌린다.
 
 ## 테스트 지침
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>return keys</title>
+<style>
+  body { margin: 0; font: 20px -apple-system; }
+  #pad { height: 200px; background: #dde6ff; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+  input { position: absolute; top: 215px; left: 5%; width: 88%; font-size: 17px; padding: 6px; opacity: 0.25; }
+  input:focus { opacity: 1; z-index: 2; }
+</style>
+<div id="pad">tap</div>
+<!-- 리턴 키 종류가 다른 입력창을 같은 자리에 겹쳐 둔다. 위 영역을 탭할 때마다 다음 입력창으로 포커스를 옮기므로
+     키보드가 내려가지 않은 채 리턴 키만 바뀐다. -->
+<input placeholder="default">
+<input enterkeyhint="search" placeholder="search">
+<input enterkeyhint="go" placeholder="go">
+<input enterkeyhint="done" placeholder="done">
+<input enterkeyhint="send" placeholder="send">
+<input enterkeyhint="next" placeholder="next">
+<script>
+  const inputs = [...document.querySelectorAll('input')];
+  const pad = document.getElementById('pad');
+  let index = -1;
+  pad.addEventListener('click', () => {
+    index = (index + 1) % inputs.length;
+    inputs[index].focus();
+    pad.textContent = index + ': ' + inputs[index].placeholder;
+  });
+</script>
