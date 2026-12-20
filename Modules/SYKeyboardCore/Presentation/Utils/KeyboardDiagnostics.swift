@@ -49,6 +49,17 @@ public enum KeyboardDiagnostics {
         default: return "200+"
         }
     }
+
+    /// 경과 시간(초)을 대략적인 구간 문자열로 바꾼다
+    static func elapsedBucket(_ seconds: Double) -> String {
+        switch seconds {
+        case ..<0: return "invalid"
+        case ..<1: return "<1s"
+        case ..<10: return "1-10s"
+        case ..<60: return "10-60s"
+        default: return "60s+"
+        }
+    }
 }
 
 // MARK: - 누수·메모리 기록
