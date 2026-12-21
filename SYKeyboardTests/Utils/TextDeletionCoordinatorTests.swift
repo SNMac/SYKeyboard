@@ -254,24 +254,7 @@ struct TextDeletionCoordinatorTests {
         #expect(fixture.proxy.writes.isEmpty)
     }
 
-    @Test("textDidChange가 대기 상한까지 오지 않으면 틱을 미루지 않고 미뤄 둔 틱도 버림")
-    func testDeferralEndsAfterWaitLimit() {
-        let clock = TestClock()
-        let fixture = makeFixture(currentTime: { clock.now })
-        fixture.coordinator.beginRepeatInput()
-        fixture.coordinator.beginAwaitingTextDidChange()
-        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit / 2
-        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
-
-        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit
-        #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
-
-        // 늦게 온 textDidChange가 상한 전에 미뤄 둔 묵은 틱을 실행하지 않는다
-        fixture.coordinator.finishAwaitingTextDidChange()
-
-        #expect(fixture.host.calls.contains("performRepeatTextInteraction") == false)
-        #expect(fixture.coordinator.isRepeatingInput)
-    }
+    // 대기 상한을 넘기는 테스트는 비치명 이벤트를 보내므로 아래 `RepeatTickDeferralTests`에 있다
 
     @Test("미뤄 둔 틱은 textDidChange에서 입력창이 바뀐 것으로 드러나면 실행하지 않고 반복을 멈춤")
     func testDeferredRepeatTickStopsWhenInputChangedAtTextDidChange() {
@@ -549,7 +532,9 @@ struct TextDeletionCoordinatorTests {
 // MARK: - 반복 틱 미루기 진단 기록
 
 /// `KeyboardDiagnostics`의 리포터 훅은 전역 static이다. 훅을 바꾸는 테스트끼리 겹치지 않도록
-/// `KeyboardDiagnosticsTests`의 `.serialized` 아래에 두고, Coordinator fixture가 이 파일에 있어 선언은 여기에 둔다
+/// `KeyboardDiagnosticsTests`의 `.serialized` 아래에 두고, Coordinator fixture가 이 파일에 있어 선언은 여기에 둔다.
+/// 훅을 바꾸지 않아도 대기 상한을 넘기는 테스트는 여기에 둔다. 다른 테스트가 리포터를 연결한 순간과 겹치면
+/// 프로세스에서 한 번뿐인 비치명 이벤트를 그 리포터로 보내 버린다
 extension KeyboardDiagnosticsTests {
 
     @Suite("반복 틱 미루기 진단 기록", .sharedUserDefaults)
@@ -593,6 +578,25 @@ extension KeyboardDiagnosticsTests {
             #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
 
             #expect(repeatInputLines(received) == ["repeatInput first tick deferred"])
+        }
+
+        @Test("textDidChange가 대기 상한까지 오지 않으면 틱을 미루지 않고 미뤄 둔 틱도 버림")
+        func testDeferralEndsAfterWaitLimit() {
+            let clock = TestClock()
+            let fixture = makeFixture(currentTime: { clock.now })
+            fixture.coordinator.beginRepeatInput()
+            fixture.coordinator.beginAwaitingTextDidChange()
+            clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit / 2
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button))
+
+            clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit
+            #expect(fixture.coordinator.deferRepeatTickIfAwaitingTextDidChange(for: fixture.button) == false)
+
+            // 늦게 온 textDidChange가 상한 전에 미뤄 둔 묵은 틱을 실행하지 않는다
+            fixture.coordinator.finishAwaitingTextDidChange()
+
+            #expect(fixture.host.calls.contains("performRepeatTextInteraction") == false)
+            #expect(fixture.coordinator.isRepeatingInput)
         }
 
         /// 비치명 이벤트는 프로세스에서 한 번만 나가므로, 리포터를 연결한 채 대기 상한을 넘기는 테스트는 이것 하나여야 한다
