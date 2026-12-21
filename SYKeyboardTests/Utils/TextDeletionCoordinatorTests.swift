@@ -126,19 +126,21 @@ struct TextDeletionCoordinatorTests {
     @Test("반복 타이머는 host에 틱을 보내고 창 밖이면 멈춤")
     func testRepeatTimerTicksAndStopsOutsideWindow() {
         let fixture = makeFixture()
-        // 0.25초 동안 바닥나지 않도록 긴 문맥을 둔다
+        // 기다리는 동안 바닥나지 않도록 긴 문맥을 둔다
         fixture.proxy.beforeInput = String(repeating: "가", count: 50)
         fixture.coordinator.beginRepeatInput()
         #expect(fixture.coordinator.isRepeatingInput)
 
         fixture.coordinator.startRepeatInputTimer(for: fixture.button)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        runMainRunLoop(until: {
+            fixture.host.calls.contains("performRepeatTextInteraction") && fixture.proxy.writes.isEmpty == false
+        })
 
         #expect(fixture.host.calls.contains("performRepeatTextInteraction"))
         #expect(fixture.proxy.writes.isEmpty == false)
 
         fixture.host.isViewInWindow = false
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        runMainRunLoop(until: { fixture.coordinator.isRepeatingInput == false })
 
         #expect(fixture.coordinator.isRepeatingInput == false)
     }
@@ -671,6 +673,16 @@ private struct Fixture {
 /// 테스트가 직접 돌리는 시계. `textDidChange` 대기 상한을 기다리지 않고 넘긴다
 private final class TestClock {
     var now: CFTimeInterval = 0
+}
+
+/// 조건이 될 때까지 메인 run loop를 짧게 끊어 돌린다. 고정된 시간 창 하나로 기다리면, 앱 실행 직후처럼
+/// 메인 스레드가 밀릴 때 타이머 틱을 받지 못한 채 창이 끝난다
+@MainActor
+private func runMainRunLoop(until condition: () -> Bool, timeout: TimeInterval = 2) {
+    let deadline = Date(timeIntervalSinceNow: timeout)
+    while !condition(), Date() < deadline {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+    }
 }
 
 /// 앞 문맥 "안녕", 선택 없음, 보이지 않는 인디케이터로 시작한다
