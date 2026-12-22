@@ -148,7 +148,7 @@ if [ -n "$BEFORE" ]; then
 fi
 
 before_label=$(stat_label) || fail "입력창의 글자 수를 읽지 못했다"
-extension=$(sim_extension_pid "$UDID") || fail "우리 키보드가 뜨지 않았다. 입력 앱에서 지구본으로 SY키보드를 고른 뒤 다시 실행한다"
+extension=$(sim_require_keyboard "$UDID") || fail "SY키보드로 측정할 수 없는 상태다"
 log_start=0
 [ -z "$LOG" ] || log_start=$(wc -l < "$LOG.all")
 

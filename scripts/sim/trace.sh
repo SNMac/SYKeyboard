@@ -39,7 +39,8 @@ if ! grep -q "READY" "$OUT" 2>/dev/null; then
     sim_die "중단점을 걸지 못했다"
 fi
 
-"$SIM_DIR/kb-cycle.sh" "$COUNT" --keep-up
+# 중단점이 확장을 늦추므로, 다 나타나기 전에 내려가거나 다 내려가기 전에 다음 탭이 들어가지 않게 여유를 둔다
+"$SIM_DIR/kb-cycle.sh" "$COUNT" --show-ms 1500 --gap 3 --keep-up
 CYCLE=$?
 sleep 1
 touch "$OUT.stop"

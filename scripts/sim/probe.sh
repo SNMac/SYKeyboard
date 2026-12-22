@@ -19,7 +19,7 @@ fi
 [ $# -ge 1 ] || { echo "사용법: $0 [-e 확장 이름] \"<명령>\" [\"<명령>\" …]" >&2; exit 2; }
 
 UDID=$(sim_udid) || sim_die "기기를 찾지 못했다. SIM_UDID로 지정한다"
-FOUND=$(sim_extension_pid "$UDID" "$EXTENSION") || sim_die "기기 $UDID 에 떠 있는 키보드 확장이 없다"
+FOUND=$(sim_require_keyboard "$UDID" "$EXTENSION") || exit 1
 PID=${FOUND%% *}
 
 ARGS=(--batch -p "$PID"

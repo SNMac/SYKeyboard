@@ -20,16 +20,34 @@ scripts/sim/session.sh stop      # start가 바꾼 것만 되돌린다
 - 다른 기기는 `SIM_UDID`로 지정한다. 포트가 겹치면 `SIM_HTTP_PORT`(기본 8765), `SIM_IDB_PORT`(기본 10921)를 바꾼다.
 - 기준 기기를 건드리지 않고 확인하려면 복제해서 쓴다. 켜 둔 키보드, 마지막에 쓴 키보드, 전체 접근 안내를 닫은 상태가 따라온다.
   원본이 꺼져 있어야 복제된다. 다른 세션이 켜 둔 기기는 끄지 않는다.
+  **복제한 뒤 앱을 다시 설치한다.** 복제본의 앱과 확장은 원본 기기 폴더의 실행 파일로 뜨고 데이터도 원본 폴더에 쓴다. 다시 설치하면
+  앱·확장·App Group이 복제본으로 옮겨 온다. Safari의 캐시는 다시 설치해도 원본 폴더에 쌓인다(2026-12-22, iOS 18.6).
 
   ```sh
   export SIM_UDID=$(xcrun simctl clone "$(bash -c 'source scripts/sim/lib.sh; sim_default_udid')" "키보드 확인용")
   scripts/sim/session.sh start
+  APP="$(mktemp -d)/SYKeyboard.app"
+  cp -R "$(xcrun simctl get_app_container "$SIM_UDID" github.com-SNMac.SYKeyboard app)" "$APP" && xcrun simctl install "$SIM_UDID" "$APP"
   # 확인이 끝나면
   scripts/sim/session.sh stop && xcrun simctl delete "$SIM_UDID"
   ```
 - 설치된 키보드와 전체 접근 설정을 지우는 `xcrun simctl erase`는 쓰지 않는다.
 - 테스트 페이지는 `scripts/sim/web/`에 있고 `xcrun simctl openurl <UDID> http://127.0.0.1:8765/<파일>`로 연다. 새 페이지도 여기에 둔다.
   `data:` URL은 `openurl`로 열리지 않는다.
+
+## SY키보드가 떴는지 확인
+
+**입력창에 키보드가 떴다는 것만으로는 SY키보드를 측정했다고 할 수 없다.** 비밀번호 입력창에는 시스템 키보드가 뜨고, 확장이 느려지거나
+망가지면 SY키보드를 골라 두어도 시스템 키보드가 대신 뜬다. 이때도 확장 프로세스는 살아 있고 VC도 만들어진다.
+
+- `scripts/sim/`의 도구는 측정 전에 이것을 확인하고, 아니면 이유를 말하며 실패한다. 실패한 실행의 수치는 버린다.
+- 새 스크립트를 만들 때는 `lib.sh`를 source하고 측정 전에 `sim_require_keyboard <UDID>`를 부른다. 나타난 횟수는 `sim_keyboard_shows`로 센다.
+
+  ```sh
+  bash -c 'source scripts/sim/lib.sh; sim_require_keyboard "$(sim_udid)"'      # 떠 있으면 "pid 이름", 아니면 이유와 종료 코드 1
+  ```
+- 근거는 우리 VC가 `viewDidAppear`에서 남기는 진단 로그와 UIKit의 연결 기록이다. 프로세스가 있는지, VC가 만들어졌는지로 대신하지 않는다.
+- lldb는 `detach`로 끝낸다. lldb를 `kill`하면 확장이 멈춘 채 남는다. 멈췄거나 시스템 키보드만 뜨는 확장은 `kill -9 <pid>` 뒤 다시 띄운다.
 
 ## 키보드 표시·숨김 반복
 
@@ -40,6 +58,8 @@ scripts/sim/kb-cycle.sh 10 --keep-up     # 그 뒤 한 번 더 띄워 둔 채로
 
 - Safari의 `kb-cycle.html`을 탭 한 번에 한 사이클씩 돌리고, 페이지가 남긴 기록으로 실제 표시·숨김 횟수를 센다.
   요청한 횟수와 다르면 실패한다. 알림이 화면을 가렸거나 탭이 빗나간 경우이므로 `xcrun simctl io <UDID> screenshot <파일>`로 화면을 본다.
+- `SY키보드 N회`는 SY키보드가 다 나타난 횟수다. 표시 횟수보다 적으면 실패한다. 확장이 꺼져 있었으면 첫 1회는 봐준다(프로세스가 뜨는
+  동안 끝난다).
 - Safari에서 마지막에 쓴 키보드가 뜬다. 어느 확장이 떴는지는 `scripts/sim/session.sh status`로 본다.
 - `deinit` 횟수를 세려면 반복 전에 log stream을 띄운다(`docs/agents/leak-check.md`).
 - 탭 좌표는 iPhone 13 mini의 포인트다. 다른 기기는 `SIM_TAP_X`, `SIM_TAP_Y`로 바꾼다.

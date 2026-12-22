@@ -109,7 +109,8 @@ status() {
     echo "$KEY: $(xcrun simctl spawn "$UDID" defaults read "$DOMAIN" "$KEY" 2>/dev/null || echo "(없음)")"
     ps -p "${HTTP_PID:-0}" -o command= 2>/dev/null | grep -q "http.server" && echo "테스트 페이지 서버: 실행 중" || echo "테스트 페이지 서버: 없음"
     ps -p "${IDB_PID:-0}" -o command= 2>/dev/null | grep -q "idb_companion" && echo "idb companion: 실행 중" || echo "idb companion: 없음"
-    sim_extension_pid "$UDID" | sed 's/^/키보드 확장(pid 이름): /'
+    sim_extension_pids "$UDID" | sed 's/^/실행 중인 키보드 확장(pid 이름): /'
+    echo "화면에 떠 있는 SY키보드: $(sim_require_keyboard "$UDID" 2>&1)"
 }
 
 case "${1:-}" in

@@ -8,6 +8,7 @@
 #
 # Safari의 테스트 페이지를 탭 한 번에 한 사이클씩 돌린다. 페이지가 남긴 기록으로 실제 표시·숨김 횟수를 세고,
 # 요청한 횟수와 다르면 실패한다(알림이 화면을 가렸거나 탭이 빗나간 경우다. 캡처로 화면을 확인한다).
+# 페이지는 어느 키보드가 떴는지 모르므로 SY키보드가 다 나타난 횟수도 세고, 표시 횟수보다 적으면 실패한다.
 # 탭 좌표는 iPhone 13 mini의 포인트다. 다른 기기는 SIM_TAP_X, SIM_TAP_Y로 바꾼다.
 set -u
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -43,6 +44,9 @@ tap() {
     idb ui tap --udid "$UDID" "$TAP_X" "$TAP_Y" >/dev/null 2>&1
 }
 
+# 확장이 꺼져 있었으면 첫 표시는 프로세스가 뜨는 동안 끝나 나타남으로 세어지지 않을 수 있다. 그 1회는 봐준다
+COLD=1; sim_extension_pids "$UDID" >/dev/null && COLD=0
+STARTED=$(date +%s)
 xcrun simctl openurl "$UDID" "http://127.0.0.1:$HTTP_PORT/kb-cycle.html?run=$RUN&xs=$XS"
 sleep 4
 for ((i = 0; i < COUNT; i++)); do
@@ -56,5 +60,11 @@ fi
 
 shown=$(grep "run=$RUN&" "$STATE_DIR/http.log" | grep -c "ev=focus")
 hidden=$(grep "run=$RUN&" "$STATE_DIR/http.log" | grep -c "ev=blur")
-echo "표시 ${shown}회, 숨김 ${hidden}회 (요청: 표시 $((COUNT + KEEP))회, 숨김 ${COUNT}회)"
-[ "$shown" -eq $((COUNT + KEEP)) ] && [ "$hidden" -eq "$COUNT" ]
+ours=0
+while read -r pid _; do
+    [ -n "$pid" ] && shows=$(sim_keyboard_shows "$pid" "$STARTED") && ours=$((ours + ${shows% *}))
+done <<< "$(sim_extension_pids "$UDID")"
+echo "표시 ${shown}회, 숨김 ${hidden}회 (요청: 표시 $((COUNT + KEEP))회, 숨김 ${COUNT}회), SY키보드 ${ours}회"
+[ "$shown" -eq $((COUNT + KEEP)) ] && [ "$hidden" -eq "$COUNT" ] || exit 1
+[ "$ours" -ge $((shown > 1 ? shown - COLD : shown)) ] || sim_die "표시 ${shown}회 중 SY키보드가 뜬 것은 ${ours}회다. 나머지는 다른 키보드가 떴거나 다 나타나기 전에 내려갔다. 화면을 캡처해 보고, SY키보드면 --show-ms를 늘린다"
+[ "$KEEP" = 0 ] || sim_require_keyboard "$UDID" >/dev/null || exit 1
