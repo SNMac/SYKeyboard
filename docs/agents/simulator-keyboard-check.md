@@ -136,6 +136,16 @@ scripts/sim/trace.sh 3 out/trace.txt '^-\[NSXPCConnection (init|dealloc)'
 - **UIKit 메서드를 추적하면 `self`의 클래스를 보고 센다.** 확장 안의 UIKit 내부 VC도 같은 메서드를 부른다. `-[UIViewController viewWillDisappear:]`에는
   우리 VC와 `_UIViewServiceViewControllerOperator`가 함께 걸린다. 끝에 나오는 클래스별 횟수에서 우리 클래스의 줄만 근거로 쓴다.
 
+## 진단 로그를 더하거나 바꿀 때
+
+`KeyboardDiagnostics`에 남길 값을 더하기 전에 **실제 확장에서 그 값이 갈리는지 먼저 본다.** 늘 같은 값이면 크래시 리포트에서 아무것도 가려 주지
+못한다. 단위 테스트는 값을 넣어 주는 대로 통과하므로 이것을 알려 주지 않는다(2026-12-22, 사라짐 로그에 넣으려던 호출 경로 구분은 테스트 29개를
+통과했지만 실제 확장에서는 35번 모두 같은 값이었다).
+
+1. 값을 넣은 Debug 빌드를 설치하고, 값이 갈릴 상황을 각각 만든다(표시·숨김, 빠른 전환, 호스트 앱 종료 등).
+2. `scripts/sim/evidence.sh <폴더>`로 받은 `diagnostics.txt`에서 값마다 몇 줄인지 센다.
+3. 값이 둘 이상 나왔을 때만 제안하거나 커밋한다. 하나뿐이면 넣지 않고 그 사실을 보고한다.
+
 ## 반복 입력 중 콜백
 
 키를 길게 눌러 반복 입력이 도는 동안 입력창이 `textWillChange`/`textDidChange`를 보내는 상황을 만든다. 반복 타이머 틱이 콜백과 겹치는

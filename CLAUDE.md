@@ -159,6 +159,7 @@ Notion 행과 Crashlytics 이슈를 정리하므로, **사람이 할 일은 수�
   세션마다 최근 8개만 보관하기 때문이다. 이슈는 domain과 code로 묶이므로 배포한 `code`는 바꾸지 않고 새 종류는 새 `code`로 추가한다.
 - 진단 로그와 같이 입력 텍스트, 그 일부, 정확한 길이를 넣지 않는다. 횟수와 시간은 `bucket`·`elapsedBucket` 구간으로 넣는다.
 - **분류 봇은 `FATAL`만 가져온다.** 비치명 이슈는 Notion 행과 GitHub Issue로 넘어오지 않으므로 Crashlytics 콘솔에서 직접 본다.
+- Crashlytics 건수를 조회할 때는 `issueErrorTypes`로 `FATAL`과 `NON_FATAL`을 나눠 센다. 거르지 않은 집계는 둘을 합친 수라 크래시 건수로 보고하지 않는다.
 
 ## Agent skills
 
@@ -411,7 +412,7 @@ VC·Coordinator·뷰의 해제를 확인하거나 누수를 조사할 때는 `do
 
 ### 시뮬레이터에서 실제 키보드 확인
 
-시뮬레이터의 실제 키보드로 확인할 때(크래시 재현·증거 저장, 확장 로그 확인, 표시·숨김 반복, 화면 전후 비교, 힙 집계·호출 추적,
+시뮬레이터의 실제 키보드로 확인할 때(크래시 재현·증거 저장, 확장 로그 확인, 진단 로그 추가, 표시·숨김 반복, 화면 전후 비교, 힙 집계·호출 추적,
 반복 입력 중 콜백)는 `scripts/sim/`의 도구를 쓰고, 사용법은 `docs/agents/simulator-keyboard-check.md`를 따른다. `scripts/sim/session.sh start`로 준비하고, 끝나면 `stop`으로 되돌린다.
 
 ## 테스트 지침
