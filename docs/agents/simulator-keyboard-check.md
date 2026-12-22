@@ -1,7 +1,8 @@
 # 시뮬레이터에서 실제 키보드 확인
 
 단위 테스트로 볼 수 없는 것을 시뮬레이터의 실제 키보드로 확인할 때 쓰는 `scripts/sim/` 도구의 사용법이다.
-키보드를 띄웠다 내리기를 반복하고, 화면을 변경 전후로 비교하고, 확장 프로세스의 힙을 세고, 반복 입력 중에 입력창이 콜백을 보내는 상황을 만든다.
+키보드를 띄웠다 내리기를 반복하고, 화면을 변경 전후로 비교하고, 확장 프로세스의 힙을 세고, 반복 입력 중에 입력창이 콜백을 보내는 상황을 만들고,
+크래시 리포트와 로그를 저장한다.
 
 기준 기기는 iPhone 13 mini / iOS 18.6이고, 앱이 설치되어 있고 키보드가 추가되어 있어야 한다.
 탭 자동화에는 `idb`와 `idb_companion`이 필요하다.
@@ -162,3 +163,18 @@ scripts/sim/hold.sh noop  --before 75,706 --key 318,529 --keep  # 자판을 바�
   어느 자판에서 눌렀는지는 `--keep`으로 남긴 화면에서 확인한다.
 - **한글 글자 키는 반복 중에 콜백을 받으면 반복이 끝난다**(한영 키보드 `ㅐ`: 콜백 없이 51자, `noop` 300Hz에서 1자).
   1.4.0부터의 동작이고 회귀가 아니다(원인은 #223의 검증 절). 틱 미루기는 삭제 키, 영문 글자 키, 기호 자판의 키로 본다.
+
+## 크래시 증거 저장
+
+```sh
+scripts/sim/evidence.sh out/crash-1                                    # 최근 1시간
+scripts/sim/evidence.sh out/crash-1 --since "2026-12-22 21:00:00"
+/usr/bin/log show out/crash-1/system.logarchive --predicate 'process == "HangeulKeyboard"'
+```
+
+- 크래시 리포트, 모든 프로세스의 로그, 확장의 진단 로그, 기기와 앱 버전을 한 폴더에 저장한다. 10분 기록이 130MB쯤이다.
+- **로그는 거르지 않고 저장하고, 읽을 때 거른다.** 예외 문구는 크래시 리포트가 아니라 로그에만 남기도 하고, 어느 subsystem에 찍히는지는 미리
+  알 수 없다. 기기를 지우면 되찾을 수 없다(2026-12-22, UIKit `ViewServices`로 걸러 모은 탓에 ExtensionFoundation 크래시의 예외 문구를 잃었다).
+- `session.sh stop`은 그 세션에서 앱이나 확장이 죽었으면 `~/Library/Logs/sykeyboard-sim/<시각>/`에 스스로 저장한다. 저장하지 못하면 실패하므로,
+  기기를 지울 때는 `session.sh stop && xcrun simctl delete "$SIM_UDID"`로 잇는다. 세션 없이 쓴 기기는 지우기 전에 `evidence.sh`를 부른다.
+- `log`는 zsh 내장 명령이기도 하므로 `/usr/bin/log`로 부른다.

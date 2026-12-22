@@ -3,7 +3,8 @@
 #
 # 사용법:
 #   scripts/sim/session.sh start    기기를 켜고, 소프트웨어 키보드가 보이게 하고, 테스트 페이지 서버와 idb 연결을 띄운다
-#   scripts/sim/session.sh stop     start가 바꾼 것만 되돌린다(설정 값 복원, 띄운 프로세스 종료, 직접 켠 기기 종료)
+#   scripts/sim/session.sh stop     start가 바꾼 것만 되돌린다(설정 값 복원, 띄운 프로세스 종료, 직접 켠 기기 종료).
+#                                   그사이 앱이나 확장이 죽었으면 먼저 evidence.sh로 증거를 저장한다
 #   scripts/sim/session.sh status
 #
 # 환경 변수: SIM_UDID(기본: iPhone 13 mini / iOS 18.6), SIM_HTTP_PORT(8765), SIM_IDB_PORT(10921)
@@ -52,6 +53,7 @@ start() {
         echo "IDB_PORT=$idb_port"
         echo "BOOTED_BY_US=$booted_by_us"
         echo "ORIGINAL_MINIMIZATION=$original"
+        echo "STARTED_AT='$(date "+%F %T")'"
     } > "$state_file"
 
     xcrun simctl spawn "$udid" defaults write "$DOMAIN" "$KEY" -bool false
@@ -76,7 +78,7 @@ start() {
 }
 
 stop() {
-    local restarted=0
+    local restarted=0 save_failed=0 evidence
     sim_load_session
     stop_process "${HTTP_PID:-}" "http.server"
     if [ -n "${IDB_PID:-}" ]; then
@@ -95,11 +97,19 @@ stop() {
     esac
     echo "$KEY = $(xcrun simctl spawn "$UDID" defaults read "$DOMAIN" "$KEY" 2>/dev/null || echo "(없음)") (원래 값 $ORIGINAL_MINIMIZATION)"
 
+    # 설치한 앱이나 확장이 죽었으면 기기를 끄거나 지우기 전에 증거를 저장한다
+    if [ -n "${STARTED_AT:-}" ] && sim_crash_reports "$UDID" "$STARTED_AT" | grep -q "^installed"; then
+        evidence="$HOME/Library/Logs/sykeyboard-sim/$(date +%F-%H%M%S)"
+        echo "이 세션에서 앱이나 확장이 죽었다. 증거를 저장한다"
+        SIM_UDID="$UDID" "$SIM_DIR/evidence.sh" "$evidence" --since "$STARTED_AT" || save_failed=1
+    fi
+
     if [ "$BOOTED_BY_US" = 1 ] || [ "$restarted" = 1 ]; then
         xcrun simctl shutdown "$UDID"
     fi
     rm -rf "$STATE_DIR"
     echo "정리: $UDID ($(sim_device_state "$UDID"))"
+    [ "$save_failed" = 0 ] || sim_die "증거를 저장하지 못했다. 기기를 지우기 전에 scripts/sim/evidence.sh로 다시 저장한다"
 }
 
 status() {

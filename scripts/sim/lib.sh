@@ -142,3 +142,25 @@ sim_require_keyboard() {
     done <<< "$found"
     sim_die "$reason"
 }
+
+# 그 기기에서 <시작 시각>(YYYY-MM-DD HH:MM:SS)부터 난 크래시 리포트를 "installed|system<탭>프로세스<탭>경로"로 한 줄씩.
+# installed는 기기에 설치한 앱과 확장이다. macOS가 시뮬레이터의 리포트도 Mac의 폴더에 쓰므로 coalition의 UDID로 기기를 가린다
+sim_crash_reports() {
+    python3 - "$1" "$2" <<'PYTHON'
+import glob, json, os, sys
+from datetime import datetime
+udid, since = sys.argv[1], datetime.strptime(sys.argv[2], "%Y-%m-%d %H:%M:%S").timestamp()
+root = os.path.expanduser("~/Library/Logs/DiagnosticReports")
+for path in sorted(glob.glob(root + "/*.ips") + glob.glob(root + "/Retired/*.ips"), key=os.path.getmtime):
+    if os.path.getmtime(path) < since:
+        continue
+    try:
+        report = json.loads(open(path, errors="replace").read().split("\n", 1)[1])
+    except (ValueError, IndexError):
+        continue
+    process_path = report.get("procPath") or ""
+    if udid in (report.get("coalitionName") or process_path):
+        kind = "installed" if "/data/Containers/" in process_path else "system"
+        print(kind, report.get("procName") or "?", path, sep="\t")
+PYTHON
+}
