@@ -542,7 +542,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isKeyboardAppeared = false
-        KeyboardDiagnostics.log("keyboard will disappear")
+        KeyboardDiagnostics.log("keyboard will disappear animated=\(animated)")
         textDeletionCoordinator.stopRepeatInputTracking()
         clipboardHistoryCoordinator.closePanelIfNeeded()
         suggestionSelectionCoordinator.hideSuggestionRemovalConfirmation()
@@ -552,6 +552,12 @@ open class BaseKeyboardViewController: UIInputViewController {
         suggestionSelectionCoordinator.discardSentTextSnapshot()
         resetInputBuffer()
         suggestionController.saveNGramData()
+    }
+
+    open override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // 사라지는 도중에 난 크래시인지 끝난 뒤에 난 크래시인지 리포트에서 구분한다
+        KeyboardDiagnostics.log("keyboard did disappear")
     }
 
     // MARK: - Overridable Methods
