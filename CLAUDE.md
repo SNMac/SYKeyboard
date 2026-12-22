@@ -303,7 +303,7 @@ single-context(루트 `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 - `Common/Firebase/`: Debug/Release Firebase plist. 민감 설정 변경에 주의한다.
 - `.claude/`: Claude Code 프로젝트 설정과 hook. `develop`·`main`에 커밋하거나 push하려는 Bash 명령은
   `.claude/hooks/confirm-protected-branch.py`가 진행 전에 확인을 묻는다(막지는 않는다).
-- `scripts/`: 커밋 전 규칙 검사와 작업 보조 도구. `scripts/sim/`: 시뮬레이터에서 실제 키보드를 확인하는 도구.
+- `scripts/`: 커밋 전 규칙 검사, 테스트 실행(`run-tests.py`)과 작업 보조 도구. `scripts/sim/`: 시뮬레이터에서 실제 키보드를 확인하는 도구.
   `.githooks/`: `core.hooksPath`로 켜는 git hook.
 - `docs/architecture/`: 현재 아키텍처 설명.
 - `docs/adr/`: 되돌리기 어렵고 코드만 봐서는 이유가 드러나지 않는 결정의 기록.
@@ -349,19 +349,19 @@ xcodebuild build \
 
 공유 scheme은 `SYKeyboard`, `HangeulKeyboard`, `EnglishKeyboard`, `HangeulEnglishKeyboard` 4개다. `SYKeyboard`/키보드 extension scheme의 TestAction은 `SYKeyboardTests`를 포함한다.
 
-특정 suite나 단일 테스트만 실행:
+특정 suite만 실행할 때는 `scripts/run-tests.py`를 쓴다. 결과를 로그가 아니라 결과 묶음에서 세어 개수와 실패 내용만 보여 준다.
 
 ```sh
-xcodebuild test \
-  -project SYKeyboard.xcodeproj \
-  -scheme SYKeyboard \
-  -destination 'platform=iOS Simulator,name=iPhone 13 mini,OS=18.6' \
-  -only-testing:SYKeyboardTests/NaratgeulProcessorTests
+scripts/run-tests.py NaratgeulProcessorTests HangeulAutomataTests
+scripts/run-tests.py ReturnButtonImageTests --patch before-fix.patch   # 패치를 넣고 실행한 뒤 되돌린다
+scripts/run-tests.py ReturnButtonImageTests --clone                    # 기준 기기를 복제해 실행하고 지운다
 ```
 
-- `-only-testing:SYKeyboardTests/<SuiteName>`으로 suite 단위로 좁힌다. suite 이름은 `@Suite(...)`의 표시 이름이 아니라
-  **타입 이름**을 쓴다. `/<testFunctionName>`을 붙인 함수 단위 필터는 Swift Testing suite에서 0개가 실행됐다(2026-10-09,
-  `** TEST SUCCEEDED **`만 찍히고 `Test case` 줄이 없음). 결과에 `Test case … passed` 줄이 있는지 확인한다.
+- suite 이름은 `@Suite(...)`의 표시 이름이 아니라 **타입 이름**을 쓴다. 함수 이름까지 붙이면 0개가 실행되는데,
+  `xcodebuild`는 이때도 `** TEST SUCCEEDED **`를 찍는다. 이 도구는 고른 suite 중 하나라도 0개면 실패로 끝난다.
+- 새 테스트가 수정 전 코드에서 실패하는지 볼 때는 파일을 직접 되돌리지 않고 `--patch`를 쓴다. 중간에 끊겨도 다음 실행이 되돌린다.
+  종료 코드 1만 테스트 실패다. 3은 빌드 실패·시간 초과·0개 실행이라 "예상대로 실패했다"의 근거가 되지 않는다.
+- 갓 복제한 기기에서는 앱 실행 직후 메인 스레드가 밀려 시간에 기대는 테스트가 실패할 수 있다. `--clone`에서만 실패하면 한 번 더 돌린다.
 - `-only-testing`이나 code coverage 옵션을 쓴 뒤 extension scheme을 빌드할 때는 옵션을 반드시 비운다.
 - **`Modules/`에 새 파일을 추가하면 `SYKeyboard.xcodeproj/project.pbxproj`를 함께 고쳐야 한다.**
   `Modules`는 `PBXFileSystemSynchronizedRootGroup`이지만 네 모듈 타깃이 한 폴더를 공유하므로

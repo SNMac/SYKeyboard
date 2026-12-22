@@ -18,6 +18,15 @@ scripts/sim/session.sh stop      # start가 바꾼 것만 되돌린다
   숨겨져 키보드 VC가 만들어지기만 하고 나타나지 않는다. `stop`이 원래 값으로 되돌리고, 띄운 프로세스를 끝내고, `start`가 켠 기기면 종료한다.
 - 값을 바꾼 뒤에도 키보드가 보이지 않으면 입력 앱을 다시 띄운다.
 - 다른 기기는 `SIM_UDID`로 지정한다. 포트가 겹치면 `SIM_HTTP_PORT`(기본 8765), `SIM_IDB_PORT`(기본 10921)를 바꾼다.
+- 기준 기기를 건드리지 않고 확인하려면 복제해서 쓴다. 켜 둔 키보드, 마지막에 쓴 키보드, 전체 접근 안내를 닫은 상태가 따라온다.
+  원본이 꺼져 있어야 복제된다. 다른 세션이 켜 둔 기기는 끄지 않는다.
+
+  ```sh
+  export SIM_UDID=$(xcrun simctl clone "$(bash -c 'source scripts/sim/lib.sh; sim_default_udid')" "키보드 확인용")
+  scripts/sim/session.sh start
+  # 확인이 끝나면
+  scripts/sim/session.sh stop && xcrun simctl delete "$SIM_UDID"
+  ```
 - 설치된 키보드와 전체 접근 설정을 지우는 `xcrun simctl erase`는 쓰지 않는다.
 - 테스트 페이지는 `scripts/sim/web/`에 있고 `xcrun simctl openurl <UDID> http://127.0.0.1:8765/<파일>`로 연다. 새 페이지도 여기에 둔다.
   `data:` URL은 `openurl`로 열리지 않는다.
