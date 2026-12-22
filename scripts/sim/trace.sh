@@ -4,6 +4,8 @@
 # 사용법: scripts/sim/trace.sh <횟수> <out.txt> ['<패턴>' …]
 #   패턴: os_log_create 또는 함수 이름 정규식. 생략하면 resprobe.py의 기본 목록을 쓴다
 #   예: scripts/sim/trace.sh 3 out/trace.txt '^-\[NSXPCConnection (init|dealloc)'
+# UIKit 메서드에 걸면 확장 안에 있는 UIKit 내부 VC의 호출도 함께 잡힌다. 누구의 호출인지는 줄마다 적히는 self의 클래스와
+# 끝에 나오는 클래스별 횟수로 가린다(viewWillDisappear:에는 우리 VC와 _UIViewServiceViewControllerOperator가 같이 걸린다).
 #
 # 키보드를 띄워 두고 lldb를 붙여 tracerun을 시작한 뒤, 표시·숨김을 <횟수>번 하고 키보드를 띄운 채로 끝낸다.
 # scripts/sim/session.sh start 뒤에 쓴다. 패턴과 파일 경로에는 작은따옴표를 넣지 않는다.

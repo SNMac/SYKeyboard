@@ -132,6 +132,8 @@ scripts/sim/trace.sh 3 out/trace.txt '^-\[NSXPCConnection (init|dealloc)'
 - `trace.sh <횟수> <out.txt> ['<패턴>' …]`은 표시·숨김을 반복하는 동안 중단점에 걸린 호출의 인자와 호출 스택을 시각과 함께 적는다.
   패턴은 `os_log_create`(subsystem·category를 적는다)이거나 함수 이름 정규식이고, 생략하면 `os_log_create`·XPC 연결·입력 매니저 등록·
   lexicon 요청을 본다. 중단점에 걸릴 때마다 프로세스가 잠깐 멈추므로 자주 불리는 함수는 걸지 않는다. arm64 Mac에서만 동작한다.
+- **UIKit 메서드를 추적하면 `self`의 클래스를 보고 센다.** 확장 안의 UIKit 내부 VC도 같은 메서드를 부른다. `-[UIViewController viewWillDisappear:]`에는
+  우리 VC와 `_UIViewServiceViewControllerOperator`가 함께 걸린다. 끝에 나오는 클래스별 횟수에서 우리 클래스의 줄만 근거로 쓴다.
 
 ## 반복 입력 중 콜백
 

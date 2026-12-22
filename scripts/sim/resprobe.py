@@ -266,7 +266,7 @@ DEFAULT_TRACE_PATTERNS = (
     r"^-\[UIInputViewController requestSupplementaryLexicon",
 )
 
-_T = {"fh": None, "hits": 0, "t0": 0.0}
+_T = {"fh": None, "hits": 0, "t0": 0.0, "by_class": collections.Counter()}
 
 
 def _log(msg):
@@ -299,12 +299,44 @@ def bp_oslog(frame, bp_loc, extra_args, internal_dict):
     return False
 
 
+def _readable(name):
+    """_TtC14SYKeyboardCore11SpaceButton → SYKeyboardCore.SpaceButton. 그 밖의 이름은 그대로 둔다"""
+    if not name.startswith("_TtC"):
+        return name
+    rest, parts = name[4:], []
+    while rest[:1].isdigit():
+        digits = len(rest) - len(rest.lstrip("0123456789"))
+        end = digits + int(rest[:digits])
+        parts.append(rest[digits:end])
+        rest = rest[end:]
+    return name if rest or not parts else ".".join(parts)
+
+
+def _self_class(target, process, addr):
+    """중단점 안에서 객체의 실제 클래스 이름을 읽는다. 표현식을 돌리지 않고 isa가 가리키는 클래스의 심볼로 찾는다.
+    KVO처럼 실행 중에 만들어져 심볼이 없는 클래스는 심볼이 있는 상위 클래스를 "(하위)"를 붙여 적는다"""
+    e = lldb.SBError()
+    cls = process.ReadPointerFromMemory(addr, e) & 0x007ffffffffffff8 if addr else 0
+    for depth in range(8):
+        if e.Fail() or not cls:
+            break
+        symbol = target.ResolveLoadAddress(cls).GetSymbol()
+        name = symbol.GetName() or ""
+        if symbol.GetType() in (lldb.eSymbolTypeObjCClass, lldb.eSymbolTypeObjCMetaClass) or "metadata for " in name:
+            return _readable(name.split("metadata for ")[-1]) + ("(하위)" if depth else "")
+        cls = process.ReadPointerFromMemory(cls + 8, e)
+    return "?"
+
+
 def bp_objc(frame, bp_loc, extra_args, internal_dict):
     _T["hits"] += 1
+    process = frame.GetThread().GetProcess()
     x0 = frame.FindRegister("x0").GetValueAsUnsigned()
     fn = frame.GetFunctionName() or "?"
     x2 = frame.FindRegister("x2").GetValueAsUnsigned()
-    _log("%s self=0x%x arg=0x%x | %s" % (fn, x0, x2, _bt(frame, 14)))
+    cls = _self_class(process.GetTarget(), process, x0)
+    _T["by_class"][(fn, cls)] += 1
+    _log("%s self=%s<0x%x> arg=0x%x | %s" % (fn, cls, x0, x2, _bt(frame, 14)))
     return False
 
 
@@ -315,6 +347,7 @@ def tracerun(debugger, command, result, internal_dict):
     process = target.GetProcess()
     _T["fh"] = open(out, "w")
     _T["hits"] = 0
+    _T["by_class"].clear()
     _T["t0"] = time.time()
     bps = []
     for pattern in patterns:
@@ -345,6 +378,8 @@ def tracerun(debugger, command, result, internal_dict):
     _T["fh"].close()
     _T["fh"] = None
     result.AppendMessage("tracerun: 중단점 %d회 기록 -> %s (state=%d)" % (_T["hits"], out, process.GetState()))
+    for (fn, cls), n in _T["by_class"].most_common(20):
+        result.AppendMessage("tracerun: %4d회 %s self=%s" % (n, fn, cls))
 
 
 def sidetables(debugger, command, result, internal_dict):
