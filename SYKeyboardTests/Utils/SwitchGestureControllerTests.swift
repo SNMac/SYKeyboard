@@ -216,6 +216,7 @@ private extension SwitchGestureControllerTests {
 
 @MainActor
 private final class SwitchGestureHandlingSpy: SwitchGestureHandling {
+    let keyboard: SYKeyboardType = .dubeolsik
     let switchButton = SwitchButton(keyboard: .dubeolsik)
     let keyboardSelectOverlayView = KeyboardSelectOverlayView(keyboard: .dubeolsik)
     let oneHandedModeSelectOverlayView = OneHandedModeSelectOverlayView()

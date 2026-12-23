@@ -93,7 +93,7 @@ final class SwitchGestureController: NSObject {
             assertionFailure("SwitchButton이 아닙니다.")
             return
         }
-        let config = setPanConfig()
+        let config = panConfig(for: switchButton)
         let keyboardSelectOverlayView = config.gestureHandler.keyboardSelectOverlayView
         let oneHandedModeSelectOverlayView = config.gestureHandler.oneHandedModeSelectOverlayView
         
@@ -137,7 +137,7 @@ final class SwitchGestureController: NSObject {
             assertionFailure("SwitchButton이 아닙니다.")
             return
         }
-        let config = setPanConfig()
+        let config = panConfig(for: switchButton)
         let keyboardSelectOverlayView = config.gestureHandler.keyboardSelectOverlayView
         let oneHandedModeSelectOverlayView = config.gestureHandler.oneHandedModeSelectOverlayView
         
@@ -181,7 +181,7 @@ final class SwitchGestureController: NSObject {
             assertionFailure("SwitchButton이 아닙니다.")
             return
         }
-        let config = setPanConfig()
+        let config = panConfig(for: switchButton)
         
         switch gesture.state {
         case .began:
@@ -456,43 +456,26 @@ private extension SwitchGestureController {
         return gestureHandler
     }
     
-    func setPanConfig() -> PanConfig {
-        let config: PanConfig
-        
-        let currentKeyboard = getCurrentKeyboard()
-        switch currentKeyboard {
-        case .naratgeul, .cheonjiin, .dubeolsik:
-            guard let hangeulKeyboardView else { fatalError("옵셔널 바인딩 실패 - hangeulKeyboardView가 nil입니다.") }
-            config = (gestureHandler: hangeulKeyboardView,
-                      keyboardSelectTargetkeyboard: .numeric,
-                      keyboardSelectTargetDirection: KeyboardSelectDirectionPolicy.targetDirection(
-                        for: currentKeyboard,
-                        usesBottomSpaceLayout: hangeulKeyboardView.usesBottomSpaceLayout))
-        case .qwerty:
-            guard let englishKeyboardView else { fatalError("옵셔널 바인딩 실패 - englishKeyboardView가 nil입니다.") }
-            config = (gestureHandler: englishKeyboardView,
-                      keyboardSelectTargetkeyboard: .numeric,
-                      keyboardSelectTargetDirection: KeyboardSelectDirectionPolicy.targetDirection(
-                        for: currentKeyboard,
-                        usesBottomSpaceLayout: englishKeyboardView.usesBottomSpaceLayout))
-        case .symbol:
-            guard let symbolKeyboardView else { fatalError("옵셔널 바인딩 실패 - symbolKeyboardView가 nil입니다.") }
-            config = (gestureHandler: symbolKeyboardView,
-                      keyboardSelectTargetkeyboard: .numeric,
-                      keyboardSelectTargetDirection: KeyboardSelectDirectionPolicy.targetDirection(
-                        for: currentKeyboard,
-                        usesBottomSpaceLayout: symbolKeyboardView.usesBottomSpaceLayout))
-        case .numeric:
-            guard let numericKeyboardView else { fatalError("옵셔널 바인딩 실패 - numericKeyboardView가 nil입니다.") }
-            config = (gestureHandler: numericKeyboardView,
-                      keyboardSelectTargetkeyboard: .symbol,
-                      keyboardSelectTargetDirection: KeyboardSelectDirectionPolicy.targetDirection(
-                        for: currentKeyboard,
-                        usesBottomSpaceLayout: numericKeyboardView.usesBottomSpaceLayout))
-        case .tenKey:
-            fatalError("도달할 수 없는 case입니다.")
+    /// 제스처가 붙은 전환 버튼이 속한 자판의 설정을 반환한다
+    ///
+    /// 제스처 도중 다른 버튼을 눌러 자판이 바뀌어도, 제스처가 연 오버레이와 눌림 표시를 같은 자판에서 정리하도록
+    /// 현재 자판이 아니라 버튼으로 찾는다
+    func panConfig(for switchButton: SwitchButton) -> PanConfig {
+        let gestureHandler = gestureHandler(for: switchButton)
+        return (gestureHandler: gestureHandler,
+                keyboardSelectTargetkeyboard: gestureHandler.keyboard == .numeric ? .symbol : .numeric,
+                keyboardSelectTargetDirection: KeyboardSelectDirectionPolicy.targetDirection(
+                    for: gestureHandler.keyboard,
+                    usesBottomSpaceLayout: gestureHandler.usesBottomSpaceLayout))
+    }
+    
+    func gestureHandler(for switchButton: SwitchButton) -> SwitchGestureHandling {
+        guard let gestureHandler = [hangeulKeyboardView, englishKeyboardView, symbolKeyboardView, numericKeyboardView]
+            .compactMap({ $0 })
+            .first(where: { $0.switchButton === switchButton }) else {
+            fatalError("전환 버튼이 속한 자판을 찾지 못했습니다.")
         }
-        return config
+        return gestureHandler
     }
     
     func checkSwitchButtonPanGestureDirection(panLocation: CGPoint, targetRect: CGRect) -> PanDirection? {
@@ -680,6 +663,16 @@ private extension SwitchGestureController {
 // MARK: - UIGestureRecognizerDelegate
 
 extension SwitchGestureController: UIGestureRecognizerDelegate {
+    /// 눌려 있고 지금 보이는 자판에 있는 전환 버튼에서만 제스처를 시작한다
+    ///
+    /// 한영 전환 버튼을 누른 채 전환 버튼을 누르면 언어가 바뀌면서 방금 누른 전환 버튼이 가려진다. 이때 제스처를 시작하면
+    /// 보이는 자판 위에 오버레이가 열린다. 시작하지 않은 제스처는 버튼의 터치를 취소하지 않으므로 손가락을 떼면 탭으로 처리된다
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let switchButton = gestureRecognizer.view as? SwitchButton else { return true }
+        return getCurrentPressedButton() === switchButton
+            && gestureHandler(for: switchButton).keyboard == getCurrentKeyboard()
+    }
+    
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer is UILongPressGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer
             || gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UILongPressGestureRecognizer {
