@@ -46,12 +46,17 @@ final public class SwitchButton: SecondaryButton {
     /// 보조 라벨 강조 상태. 너비가 바뀌어 다시 만들 때도 유지해야 한다
     private var isOneHandedEmphasized = false
     private var isKeyboardSelectEmphasized = false
+    /// 강조 여부별로 한 번 만든 보조 라벨 내용. 글자 크기가 바뀌면 다시 만든다.
+    /// 입력 필드가 바뀌어 오버레이를 닫을 때는 `textWillChange`·`textDidChange`에서 강조를 풀므로, 강조하지 않은 내용을
+    /// 늘 준비해 두고 그때 심볼 이미지를 찾지 않는다. 이유는 `ReturnButton.imageCache`와 같다(#226)
+    private var oneHandedTexts: [Bool: NSAttributedString] = [:]
+    private var keyboardSelectTexts: [Bool: NSAttributedString] = [:]
     
     // MARK: - UI Components
     
     private lazy var oneHandedLabel: UILabel = {
         let label = UILabel()
-        label.attributedText = createOneHandedAttributedText(needToEmphasize: false)
+        label.attributedText = oneHandedText(needToEmphasize: false)
         label.font = .systemFont(ofSize: FontSize.stringKeySmall)
         label.isHidden = !UserDefaultsManager.shared.isOneHandedKeyboardEnabled
         
@@ -60,7 +65,7 @@ final public class SwitchButton: SecondaryButton {
     
     private lazy var keyboardSelectLabel: UILabel = {
         let label = UILabel()
-        label.attributedText = createKeyboardSelectAttributedText(needToEmphasize: false)
+        label.attributedText = keyboardSelectText(needToEmphasize: false)
         label.font = .systemFont(ofSize: FontSize.stringKeySmall)
         label.isHidden = !UserDefaultsManager.shared.isNumericKeypadEnabled
         
@@ -127,6 +132,11 @@ final public class SwitchButton: SecondaryButton {
         guard abs(subLabelFontSize - appliedSubLabelFontSize) > 0.01 else { return }
 
         appliedSubLabelFontSize = subLabelFontSize
+        oneHandedTexts.removeAll()
+        keyboardSelectTexts.removeAll()
+        // 강조한 채로 크기가 바뀌어도 강조를 풀 때 쓸 내용은 준비해 둔다
+        _ = oneHandedText(needToEmphasize: false)
+        _ = keyboardSelectText(needToEmphasize: false)
         configureOneHandedComponent(needToEmphasize: isOneHandedEmphasized)
         configureKeyboardSelectComponent(needToEmphasize: isKeyboardSelectEmphasized)
     }
@@ -142,12 +152,12 @@ final public class SwitchButton: SecondaryButton {
     
     func configureOneHandedComponent(needToEmphasize: Bool) {
         isOneHandedEmphasized = needToEmphasize
-        oneHandedLabel.attributedText = createOneHandedAttributedText(needToEmphasize: needToEmphasize)
+        oneHandedLabel.attributedText = oneHandedText(needToEmphasize: needToEmphasize)
     }
     
     func configureKeyboardSelectComponent(needToEmphasize: Bool) {
         isKeyboardSelectEmphasized = needToEmphasize
-        keyboardSelectLabel.attributedText = createKeyboardSelectAttributedText(needToEmphasize: needToEmphasize)
+        keyboardSelectLabel.attributedText = keyboardSelectText(needToEmphasize: needToEmphasize)
     }
 
     /// 키 크기에 맞는 보조 라벨 글자 크기.
@@ -241,6 +251,20 @@ public extension SwitchButton {
 // MARK: - Private Methods
 
 private extension SwitchButton {
+    func oneHandedText(needToEmphasize: Bool) -> NSAttributedString? {
+        if let text = oneHandedTexts[needToEmphasize] { return text }
+        let text = createOneHandedAttributedText(needToEmphasize: needToEmphasize)
+        oneHandedTexts[needToEmphasize] = text
+        return text
+    }
+
+    func keyboardSelectText(needToEmphasize: Bool) -> NSAttributedString? {
+        if let text = keyboardSelectTexts[needToEmphasize] { return text }
+        let text = createKeyboardSelectAttributedText(needToEmphasize: needToEmphasize)
+        keyboardSelectTexts[needToEmphasize] = text
+        return text
+    }
+
     func createOneHandedAttributedText(needToEmphasize: Bool) -> NSAttributedString? {
         let imageConfig = UIImage.SymbolConfiguration(pointSize: appliedSubLabelFontSize, weight: needToEmphasize ? .bold : .regular)
         
