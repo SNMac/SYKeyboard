@@ -1337,17 +1337,17 @@ private extension BaseKeyboardViewController {
 
     func makeTextInputAction() -> UIAction {
         return UIAction { [weak self] action in
-            guard let self, let currentButton = action.sender as? TextInteractable else { return }
-
-            if currentButton.isProgrammaticCall {
-                performTextInteraction(for: currentButton)
-            } else {
-                if let currentPressedButton = buttonStateController.currentPressedButton,
-                   currentPressedButton == currentButton {
-                    performTextInteraction(for: currentButton)
-                }
-            }
+            guard let self, let currentButton = action.sender as? TextInteractable,
+                  isActivePress(of: currentButton) else { return }
+            performTextInteraction(for: currentButton)
         }
+    }
+
+    /// 아직 처리하지 않은 누름인지 여부.
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 `touchUpInside`를 코드로 보내 먼저 처리한다.
+    /// 그 뒤 손가락을 뗄 때 오는 `touchUpInside`는 눌린 버튼이 이미 바뀌었으므로 처리하지 않는다
+    func isActivePress(of button: TextInteractable) -> Bool {
+        return button.isProgrammaticCall || buttonStateController.currentPressedButton === button
     }
 
     /// 액션은 자기가 붙는 `button`을 약하게 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼 순환 참조가 되어
@@ -1358,7 +1358,7 @@ private extension BaseKeyboardViewController {
         switch button.type {
         case .keyButton where KeyboardSymbolInputPolicy.isApostropheKey(button.type):
             let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
-                guard let self, let button else { return }
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterApostropheInput(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1371,7 +1371,7 @@ private extension BaseKeyboardViewController {
 
         case .spaceButton, .returnButton:
             let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
-                guard let self, let button else { return }
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterSpaceOrReturn(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1388,7 +1388,10 @@ private extension BaseKeyboardViewController {
 
         default:
             if KeyboardSymbolInputPolicy.shouldMarkSymbolInput(buttonType: button.type) {
-                let additionalInputAction = UIAction { [weak self] _ in self?.isSymbolInput = true }
+                let additionalInputAction = UIAction { [weak self, weak button] _ in
+                    guard let self, let button, isActivePress(of: button) else { return }
+                    isSymbolInput = true
+                }
                 button.addAction(additionalInputAction, for: .touchUpInside)
             }
         }
