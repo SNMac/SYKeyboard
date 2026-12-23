@@ -72,4 +72,29 @@ struct HangeulEnglishKeyboardCoreViewControllerLanguageSwitchTests {
             #expect(controller.buttonStateController.currentPressedButton == nil)
         }
     }
+
+    @Test("한영 전환 버튼을 누른 채 누른 기호 전환 버튼은 가려진 뒤 제스처를 시작하지 않고, 떼면 기호 자판으로 바뀜")
+    func testSwitchButtonHiddenByRolloverOnlyActsAsTap() throws {
+        try withLastLanguageMode(.hangeul) {
+            let controller = TestHangeulEnglishProxyReadViewController()
+            controller.loadViewIfNeeded()
+            let languageSwitchButton = try #require(controller.primaryKeyboardView.languageSwitchButton)
+            let switchButton = controller.primaryKeyboardView.switchButton
+            // 시스템이 버튼에 붙인 제스처는 뺀다
+            let gestures = (switchButton.gestureRecognizers ?? []).filter { $0.delegate is SwitchGestureController }
+            #expect(gestures.isEmpty == false)
+
+            switchButton.sendActions(for: .touchDown)
+            #expect(gestures.allSatisfy { $0.delegate?.gestureRecognizerShouldBegin?($0) == true })
+            controller.buttonStateController.currentPressedButton = nil
+
+            languageSwitchButton.sendActions(for: .touchDown)
+            switchButton.sendActions(for: .touchDown)
+            #expect(controller.currentKeyboard == .qwerty)
+            #expect(gestures.allSatisfy { $0.delegate?.gestureRecognizerShouldBegin?($0) == false })
+
+            switchButton.simulateTouchRelease()
+            #expect(controller.currentKeyboard == .symbol)
+        }
+    }
 }
