@@ -86,6 +86,45 @@ final class SwitchGestureController: NSObject {
         logger.debug("\(String(describing: type(of: self))) deinit")
     }
     
+    // MARK: - Internal Methods
+    
+    /// 입력 필드가 바뀌어 가려진 자판의 전환 버튼 제스처를 취소하고, 오버레이를 선택을 확정하지 않고 닫는다
+    ///
+    /// 한 손 모드 오버레이는 손가락을 뗀 뒤에도 열려 있을 수 있다. 그사이 입력 필드가 바뀌어 자판이 바뀌면
+    /// 다음에 누른 키가 가려진 오버레이의 선택으로 처리되고, 원래 자판으로 돌아왔을 때 오버레이가 다시 보인다.
+    /// 막 끌기 시작해 오버레이가 아직 열리지 않았어도, 그대로 두면 가려진 자판에서 오버레이가 열린다
+    ///
+    /// 자판이 바뀔 때마다 부르지 않고 입력 필드가 바뀌는 콜백에서만 부른다. 오버레이가 열린 직후 손을 떼면
+    /// 탭 처리로 자판이 먼저 바뀐 뒤 선택이 확정되는데, 그 사이에 닫으면 고른 자판이나 모드가 버려진다
+    func closeOverlaysOnHiddenKeyboards() {
+        gestureHandlers.forEach { gestureHandler in
+            let switchButton = gestureHandler.switchButton
+            let hasActiveGesture = switchButton.gestureRecognizers?.contains {
+                $0.state == .began || $0.state == .changed
+            } ?? false
+            guard gestureHandler.keyboard != getCurrentKeyboard(),
+                  hasActiveGesture
+                    || !gestureHandler.keyboardSelectOverlayView.isHidden
+                    || !gestureHandler.oneHandedModeSelectOverlayView.isHidden else { return }
+            
+            gestureHandler.hideKeyboardSelectOverlay()
+            gestureHandler.hideOneHandedModeSelectOverlay()
+            switchButton.configureKeyboardSelectComponent(needToEmphasize: false)
+            switchButton.configureOneHandedComponent(needToEmphasize: false)
+            isKeepGesturing = false
+            keyboardHStackView?.removeGestureRecognizer(keyboardHStackViewPressGestureRecognizer)
+            gestureHandler.enableAllButtonUserInteraction()
+            
+            // 손가락을 아직 떼지 않았다면 이어지는 제스처가 오버레이를 다시 열지 않도록 눌림을 풀어 취소한다
+            if getCurrentPressedButton() === switchButton {
+                setCurrentPressedButton(nil)
+            }
+            switchButton.isGesturing = false
+            keyboardHStackView?.isUserInteractionEnabled = true
+            logger.debug("가려진 자판의 제스처와 오버레이 정리")
+        }
+    }
+    
     // MARK: - @objc Gesture Methods
     
     @objc func keyboardSelectPanGestureHandler(_ gesture: UIPanGestureRecognizer) {
@@ -218,7 +257,7 @@ final class SwitchGestureController: NSObject {
     }
     
     @objc func keyboardHStackViewPressGestureHandler(_ gesture: UILongPressGestureRecognizer) {
-        let gestureHandler = setGestureHandler()
+        guard let gestureHandler = gestureHandlers.first(where: { !$0.oneHandedModeSelectOverlayView.isHidden }) else { return }
         let switchButton = gestureHandler.switchButton
         
         switch gesture.state {
@@ -433,27 +472,8 @@ private extension SwitchGestureController {
 // MARK: - Gesture Helper Methods
 
 private extension SwitchGestureController {
-    func setGestureHandler() -> SwitchGestureHandling {
-        let gestureHandler: SwitchGestureHandling
-        
-        let currentKeyboard = getCurrentKeyboard()
-        switch currentKeyboard {
-        case .naratgeul, .cheonjiin, .dubeolsik:
-            guard let hangeulKeyboardView else { fatalError("옵셔널 바인딩 실패 - hangeulKeyboardView가 nil입니다.") }
-            gestureHandler = hangeulKeyboardView
-        case .qwerty:
-            guard let englishKeyboardView else { fatalError("옵셔널 바인딩 실패 - englishKeyboardView가 nil입니다.") }
-            gestureHandler = englishKeyboardView
-        case .symbol:
-            guard let symbolKeyboardView else { fatalError("옵셔널 바인딩 실패 - symbolKeyboardView가 nil입니다.") }
-            gestureHandler = symbolKeyboardView
-        case .numeric:
-            guard let numericKeyboardView else { fatalError("옵셔널 바인딩 실패 - numericKeyboardView가 nil입니다.") }
-            gestureHandler = numericKeyboardView
-        case .tenKey:
-            fatalError("도달할 수 없는 case입니다.")
-        }
-        return gestureHandler
+    var gestureHandlers: [SwitchGestureHandling] {
+        [hangeulKeyboardView, englishKeyboardView, symbolKeyboardView, numericKeyboardView].compactMap { $0 }
     }
     
     /// 제스처가 붙은 전환 버튼이 속한 자판의 설정을 반환한다
@@ -470,9 +490,7 @@ private extension SwitchGestureController {
     }
     
     func gestureHandler(for switchButton: SwitchButton) -> SwitchGestureHandling {
-        guard let gestureHandler = [hangeulKeyboardView, englishKeyboardView, symbolKeyboardView, numericKeyboardView]
-            .compactMap({ $0 })
-            .first(where: { $0.switchButton === switchButton }) else {
+        guard let gestureHandler = gestureHandlers.first(where: { $0.switchButton === switchButton }) else {
             fatalError("전환 버튼이 속한 자판을 찾지 못했습니다.")
         }
         return gestureHandler

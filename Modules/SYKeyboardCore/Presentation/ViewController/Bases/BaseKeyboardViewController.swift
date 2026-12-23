@@ -479,6 +479,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             suggestionSelectionCoordinator.captureSentTextSnapshot()
             resetInputBuffer()
             updateKeyboardType()
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
@@ -520,6 +521,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             oldKeyboardType = textDocument.keyboardType
             oldTextContentType = textDocument.textContentType
             if inputTraitsDidChange { self.inputTraitsDidChange() }
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
