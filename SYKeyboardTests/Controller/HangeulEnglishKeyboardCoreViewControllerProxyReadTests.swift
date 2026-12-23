@@ -62,7 +62,7 @@ struct HangeulEnglishKeyboardCoreViewControllerProxyReadTests {
 // MARK: - Test Helpers
 
 @MainActor
-private final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKeyboardCoreViewController {
+final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKeyboardCoreViewController {
     let proxy = CountingTextDocumentProxy()
 
     override var textDocumentProxy: any UITextDocumentProxy {
@@ -73,7 +73,7 @@ private final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKey
 /// VC `init()`이 읽는 마지막 언어를 바꾸고, body가 끝나면 원래 저장값으로 되돌린다.
 /// 한/A 전환이 `persist: true`로 다시 저장하므로 테스트 본문 전체를 감싼다
 @MainActor
-private func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: () -> Void) {
+func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: () throws -> Void) rethrows {
     let storage = UserDefaultsManager.shared.storage
     let key = UserDefaultsKeys.lastHangeulEnglishLanguageMode
     let original = storage.object(forKey: key)
@@ -86,5 +86,5 @@ private func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: ()
     }
 
     UserDefaultsManager.shared.lastHangeulEnglishLanguageMode = mode
-    body()
+    try body()
 }

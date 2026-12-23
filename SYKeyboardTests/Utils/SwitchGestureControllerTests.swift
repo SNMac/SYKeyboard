@@ -156,6 +156,23 @@ struct SwitchGestureControllerTests {
 
         #expect(environment.currentPressedButton() === otherButton)
     }
+
+    @Test("다른 버튼이 눌린 상태에서 취소된 pan은 현재 버튼을 해제하지 않음", arguments: [true, false])
+    func test취소된Pan_다른현재버튼보존(isKeyboardSelectPan: Bool) {
+        let otherButton = LanguageSwitchButton(mode: .hangeul)
+        let environment = makeEnvironment(currentPressedButton: otherButton)
+        let gesture = TestPanGestureRecognizer(state: .cancelled)
+
+        environment.handler.switchButton.addGestureRecognizer(gesture)
+
+        if isKeyboardSelectPan {
+            environment.controller.keyboardSelectPanGestureHandler(gesture)
+        } else {
+            environment.controller.oneHandedModeSelectPanGestureHandler(gesture)
+        }
+
+        #expect(environment.currentPressedButton() === otherButton)
+    }
 }
 
 @MainActor
