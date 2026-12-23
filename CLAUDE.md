@@ -87,8 +87,11 @@ extension 프로세스 로컬 상태는 `KeyboardExtensionLocalStateStore`에 �
 UIKit이 그 사이에 XPC 스레드에서 잠금 없이 문서 상태를 교체해, 이때의 접근은 `_controllerState`에서 크래시한다.
 두 콜백 안은 XPC 스레드가 메인 스레드를 기다리므로 안전하다. 반복 타이머 틱은 `TextDeletionCoordinator`가
 `textDidChange` 끝으로 미룬다(`beginAwaitingTextDidChange()` → `deferRepeatTickIfAwaitingTextDidChange(for:)` →
-`finishAwaitingTextDidChange()`). 프록시를 건드리는 타이머 경로를 새로 넣을 때는 같은 대기를 거치게 하고,
+`finishAwaitingTextDidChange()`, 삭제 드래그 가장자리 틱은 `handleEdgePan(to:)`(#226)). 프록시를 건드리는 타이머 경로를 새로 넣을 때는 같은 대기를 거치게 하고,
 `textWillChange`가 오면 반복을 멈추는 방식으로 풀지 않는다. 키보드가 쓴 글자마다 콜백을 보내는 입력창에서 반복이 끊긴다(#198).
+
+**`textWillChange`·`textDidChange`에서 `UIImage(systemName:)`을 부르지 않는다(#226).** UIKit의 fallback trait 전역이 해제된 객체를
+가리킨 채 남아 있으면 이 조회가 크래시한다. 두 콜백에서 바뀌는 이미지는 버튼을 만들 때 준비해 둔다(`ReturnButton`, `SpaceButton`, `ShiftButton`, `SwitchButton`).
 
 ## 작업 원칙
 
