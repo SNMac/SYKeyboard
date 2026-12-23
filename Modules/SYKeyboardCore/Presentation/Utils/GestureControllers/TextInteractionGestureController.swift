@@ -12,6 +12,11 @@ protocol TextInteractionGestureControllerDelegate: AnyObject {
     func primaryButtonCursorDragActivated(_ controller: TextInteractionGestureController)
     func primaryButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection, steps: Int)
     func deleteButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection)
+    /// 삭제 버튼을 끄는 손가락이 창 가장자리에 머무는 동안 타이머가 보낸다.
+    /// 터치에서 오는 `deleteButtonPanning`과 달리 `textWillChange`와 `textDidChange` 사이에 올 수 있다(#226)
+    func deleteButtonEdgePanning(_ controller: TextInteractionGestureController, to direction: PanDirection)
+    /// 가장자리 반복만 멈췄다(구역을 벗어남, 방향이 바뀜, pan이 끝남). pan이 끝난 것은 `deleteButtonPanStopped`가 따로 알린다
+    func deleteButtonEdgePanStopped(_ controller: TextInteractionGestureController)
     func primaryButtonPanStopped(_ controller: TextInteractionGestureController)
     func deleteButtonPanStopped(_ controller: TextInteractionGestureController)
     func textInteractableButtonLongPressing(_ controller: TextInteractionGestureController, button: TextInteractable)
@@ -234,7 +239,7 @@ private extension TextInteractionGestureController {
                 stopDeletePanEdgeTimer()
                 return
             }
-            delegate?.deleteButtonPanning(self, to: direction)
+            delegate?.deleteButtonEdgePanning(self, to: direction)
         }
         RunLoop.main.add(timer, forMode: .common)
         deletePanEdgeTimer = timer
@@ -242,9 +247,11 @@ private extension TextInteractionGestureController {
     }
 
     func stopDeletePanEdgeTimer() {
-        deletePanEdgeTimer?.invalidate()
+        guard let timer = deletePanEdgeTimer else { return }
+        timer.invalidate()
         deletePanEdgeTimer = nil
         deletePanEdgeDirection = nil
+        delegate?.deleteButtonEdgePanStopped(self)
     }
     
     func onPanGestureEnded(_ gesture: UIPanGestureRecognizer) {
