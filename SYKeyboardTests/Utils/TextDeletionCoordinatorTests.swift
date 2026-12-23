@@ -278,6 +278,86 @@ struct TextDeletionCoordinatorTests {
         #expect(fixture.coordinator.isRepeatingInput == false)
     }
 
+    // MARK: - 문서 상태 교체 대기: 삭제 드래그 가장자리(#226)
+
+    @Test("textWillChange 뒤의 가장자리 틱은 미뤄져 textDidChange에서 한 번만 실행되고, 손가락 이동은 바로 처리됨")
+    func testEdgePanIsDeferredUntilTextDidChange() {
+        let fixture = makeFixture()
+        fixture.proxy.beforeInput = "가나다라"
+        fixture.coordinator.beginAwaitingTextDidChange()
+
+        fixture.coordinator.handleEdgePan(to: .left)
+        fixture.coordinator.handleEdgePan(to: .left)
+        #expect(fixture.host.calls.isEmpty)
+        #expect(fixture.proxy.readCounts.values.allSatisfy { $0 == 0 }, "\(fixture.proxy.readCounts)")
+
+        fixture.coordinator.handlePan(to: .left)
+        #expect(fixture.proxy.writes == ["deleteBackward"])
+
+        fixture.coordinator.finishAwaitingTextDidChange()
+        #expect(fixture.proxy.writes == ["deleteBackward", "deleteBackward"])
+
+        // 대기가 끝난 뒤의 틱은 미루지 않고, textDidChange가 다시 와도 실행할 틱이 없다
+        fixture.coordinator.handleEdgePan(to: .left)
+        #expect(fixture.proxy.writes.count == 3)
+        fixture.coordinator.finishAwaitingTextDidChange()
+        #expect(fixture.proxy.writes.count == 3)
+    }
+
+    @Test("가장자리를 벗어나면 미뤄 둔 틱만 버려지고 지운 글자는 계속 되살릴 수 있음")
+    func testDeferredEdgePanIsDiscardedWhenEdgeStops() {
+        let fixture = makeFixture()
+        fixture.coordinator.handlePan(to: .left)
+        fixture.coordinator.beginAwaitingTextDidChange()
+        fixture.coordinator.handleEdgePan(to: .left)
+
+        fixture.coordinator.handleEdgePanStop()
+        fixture.coordinator.finishAwaitingTextDidChange()
+        #expect(fixture.proxy.writes == ["deleteBackward"])
+
+        fixture.coordinator.handlePan(to: .right)
+        #expect(fixture.proxy.writes == ["deleteBackward", "insertText(녕)"])
+    }
+
+    @Test("미뤄 둔 가장자리 틱은 키보드가 내려가거나 입력창이 바뀌면 실행되지 않음",
+          arguments: DeferredEdgePanDiscard.allCases)
+    fileprivate func testDeferredEdgePanIsDiscarded(_ discard: DeferredEdgePanDiscard) {
+        let fixture = makeFixture()
+        let startedInput = NSObject()
+        let changedInput = NSObject()
+        fixture.coordinator.synchronizeInputIdentifier(ObjectIdentifier(startedInput))
+        fixture.coordinator.beginAwaitingTextDidChange()
+        fixture.coordinator.handleEdgePan(to: .left)
+
+        switch discard {
+        case .interactionsStopped: fixture.coordinator.stopRepeatInputTracking()
+        case .leftWindow: fixture.host.isViewInWindow = false
+        case .inputChanged: fixture.coordinator.synchronizeInputIdentifier(ObjectIdentifier(changedInput))
+        }
+        fixture.coordinator.finishAwaitingTextDidChange()
+
+        #expect(fixture.proxy.writes.isEmpty)
+    }
+
+    @Test("textDidChange가 대기 상한까지 오지 않으면 가장자리 틱을 바로 처리하고 미뤄 둔 틱은 버림")
+    func testEdgePanDeferralEndsAfterWaitLimit() {
+        let clock = TestClock()
+        let fixture = makeFixture(currentTime: { clock.now })
+        fixture.proxy.beforeInput = "가나다라"
+        fixture.coordinator.beginAwaitingTextDidChange()
+        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit / 2
+        fixture.coordinator.handleEdgePan(to: .left)
+        #expect(fixture.proxy.writes.isEmpty)
+
+        clock.now += KeyboardTextInteractionPolicy.textDidChangeWaitLimit
+        fixture.coordinator.handleEdgePan(to: .left)
+        #expect(fixture.proxy.writes == ["deleteBackward"])
+
+        // 늦게 온 textDidChange가 상한 전에 미뤄 둔 묵은 틱을 실행하지 않는다
+        fixture.coordinator.finishAwaitingTextDidChange()
+        #expect(fixture.proxy.writes == ["deleteBackward"])
+    }
+
     @Test("타이머와 경계 대기가 걸린 Coordinator는 참조를 놓으면 해제됨")
     func testCoordinatorIsReleased() {
         weak var weakCoordinator: TextDeletionCoordinator?
@@ -683,6 +763,14 @@ private func runMainRunLoop(until condition: () -> Bool, timeout: TimeInterval =
     while !condition(), Date() < deadline {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     }
+}
+
+/// 미뤄 둔 가장자리 틱을 버리게 하는 일
+private enum DeferredEdgePanDiscard: CaseIterable {
+    /// `viewWillDisappear`와 언어 전환이 부르는 정리
+    case interactionsStopped
+    case leftWindow
+    case inputChanged
 }
 
 /// 앞 문맥 "안녕", 선택 없음, 보이지 않는 인디케이터로 시작한다
