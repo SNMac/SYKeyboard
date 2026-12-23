@@ -94,6 +94,11 @@ open class BaseKeyboardViewController: UIInputViewController {
         return primaryKeyboardViews.map(\.returnButton)
         + [symbolKeyboardView.returnButton, numericKeyboardView.returnButton]
     }
+    /// 한영 전환 버튼 배열. 한영 통합 키보드가 아니면 비어 있다
+    public final var languageSwitchButtonList: [LanguageSwitchButton] {
+        return primaryKeyboardViews.compactMap(\.languageSwitchButton)
+        + [symbolKeyboardView.languageSwitchButton, numericKeyboardView.languageSwitchButton].compactMap { $0 }
+    }
     /// 전체 키보드 버튼 배열
     private var allKeyboardButtonList: [BaseKeyboardButton] {
         return primaryKeyboardViews.flatMap(\.allButtonList)
@@ -576,6 +581,9 @@ open class BaseKeyboardViewController: UIInputViewController {
     /// 필드 객체의 동일성으로는 포커스 변경을 알 수 없다. trait 변화가 대신 쓸 수 있는 신호다
     open func inputTraitsDidChange() {}
 
+    /// 한영 전환 버튼을 누르면 호출된다. 한 번 누를 때 한 번만 불린다
+    open func languageSwitchButtonDidTap() {}
+
     /// `UIKeyboardType`에 맞는 키보드 레이아웃으로 업데이트하는 메서드
     open func updateKeyboardType() { fatalError("메서드가 오버라이딩 되지 않았습니다.") }
 
@@ -960,9 +968,14 @@ extension BaseKeyboardViewController {
     }
 
     /// 언어 전환 전에 진행 중인 반복·삭제·버튼 상호작용을 종료합니다.
+    ///
+    /// 누르고 있는 한영 전환 버튼은 비우지 않습니다. 입력 필드가 바뀌어 언어를 다시 정하는 중이라면 아직 처리하지 않은 누름이고,
+    /// 버튼을 눌러 전환하는 중이라면 이어서 불리는 `setExclusiveButtonAction()`의 액션이 비웁니다
     public final func stopInputInteractionsForLanguageChange() {
         textDeletionCoordinator.stopRepeatInputTracking()
-        buttonStateController.currentPressedButton = nil
+        if !(buttonStateController.currentPressedButton is LanguageSwitchButton) {
+            buttonStateController.currentPressedButton = nil
+        }
         buttonStateController.isShiftButtonPressed = false
     }
 
@@ -1075,6 +1088,7 @@ private extension BaseKeyboardViewController {
         setButtonFeedbackAction()
         setTextInteractableButtonAction()
         setSwitchButtonAction()
+        setLanguageSwitchButtonAction()
         setExclusiveButtonAction()
         setChevronButtonAction()
     }
@@ -1470,6 +1484,19 @@ private extension BaseKeyboardViewController {
         (primaryKeyboardViews.map(\.switchButton)
          + [symbolKeyboardView.switchButton, numericKeyboardView.switchButton])
             .forEach { addGesturesToSwitchButton($0) }
+    }
+
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 그때 `touchUpInside`를 먼저 보낸다. 이미 처리한 누름을
+    /// 손가락을 뗄 때 다시 처리하지 않도록 눌린 버튼인지 확인한다. 눌린 버튼을 비우는 `setExclusiveButtonAction()`보다 먼저 등록해야 한다
+    func setLanguageSwitchButtonAction() {
+        languageSwitchButtonList.forEach { languageSwitchButton in
+            let switchLanguage = UIAction { [weak self, weak languageSwitchButton] _ in
+                guard let self, let languageSwitchButton,
+                      buttonStateController.currentPressedButton === languageSwitchButton else { return }
+                languageSwitchButtonDidTap()
+            }
+            languageSwitchButton.addAction(switchLanguage, for: .touchUpInside)
+        }
     }
 
     func addGesturesToSwitchButton(_ button: SwitchButton) {

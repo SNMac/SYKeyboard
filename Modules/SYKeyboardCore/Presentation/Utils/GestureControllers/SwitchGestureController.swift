@@ -660,10 +660,12 @@ private extension SwitchGestureController {
     /// 눌림 버튼을 비우면 `ButtonStateController`가 그 버튼의 recognizer를 모두 취소한다.
     /// 손을 떼면 키보드 선택 pan의 액션이 먼저 불리는데, 이때 비우면 iOS 26 이상에서는 이미 종료된
     /// 한 손 모드 pan도 취소로 덮어써져 결과가 확정되지 않는다.
-    /// recognizer 상태는 OS마다 다르게 바뀌므로 종료 처리 여부는 직접 기록한 값으로 판단한다
+    /// recognizer 상태는 OS마다 다르게 바뀌므로 종료 처리 여부는 직접 기록한 값으로 판단한다.
+    ///
+    /// 전환 버튼을 끌던 중 다른 버튼을 누르면 취소 액션이 그 버튼의 `touchDown` 뒤에 불리므로, 새로 눌린 버튼은 비우지 않는다
     func releasePressedButtonIfLastPan(_ gesture: UIPanGestureRecognizer) {
         unfinishedPans.remove(ObjectIdentifier(gesture))
-        if unfinishedPans.isEmpty {
+        if unfinishedPans.isEmpty, getCurrentPressedButton() === gesture.view {
             setCurrentPressedButton(nil)
         }
     }

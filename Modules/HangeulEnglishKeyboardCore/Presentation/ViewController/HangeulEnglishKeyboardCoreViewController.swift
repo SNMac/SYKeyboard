@@ -94,7 +94,6 @@ open class HangeulEnglishKeyboardCoreViewController: BaseKeyboardViewController 
     open override func viewDidLoad() {
         super.viewDidLoad()
 
-        setupLanguageSwitchActions()
         applyLanguageMode(modeCoordinator.currentMode, persist: false)
     }
 
@@ -133,6 +132,14 @@ open class HangeulEnglishKeyboardCoreViewController: BaseKeyboardViewController 
             persist: !requiresLatinInput,
             outgoingMode: previousMode
         )
+    }
+
+    open override func languageSwitchButtonDidTap() {
+        super.languageSwitchButtonDidTap()
+        let newMode: HangeulEnglishLanguageMode =
+            modeCoordinator.currentMode == .hangeul ? .english : .hangeul
+        // 설정 앱 미리보기에서 바꾼 언어는 실제 키보드의 마지막 언어로 저장하지 않는다
+        applyLanguageMode(newMode, persist: !BaseKeyboardViewController.isPreview, isManualSwitch: true)
     }
 
     open override func textWillChange(_ textInput: (any UITextInput)?) {
@@ -461,35 +468,12 @@ open class HangeulEnglishKeyboardCoreViewController: BaseKeyboardViewController 
 // MARK: - Language Mode
 
 private extension HangeulEnglishKeyboardCoreViewController {
-    var languageSwitchButtons: [LanguageSwitchButton] {
-        primaryKeyboardViews.compactMap(\.languageSwitchButton)
-        + [
-            symbolKeyboardView.languageSwitchButton,
-            numericKeyboardView.languageSwitchButton
-        ].compactMap { $0 }
-    }
-
     /// 저장된 마지막 언어. 한 번도 저장된 적이 없으면 `nil`
     static func storedLanguageMode() -> HangeulEnglishLanguageMode? {
         let manager = UserDefaultsManager.shared
         guard manager.hasLastHangeulEnglishLanguageMode else { return nil }
 
         return manager.lastHangeulEnglishLanguageMode
-    }
-
-    func setupLanguageSwitchActions() {
-        languageSwitchButtons.forEach { button in
-            button.addAction(
-                UIAction { [weak self] _ in
-                    guard let self else { return }
-                    let newMode: HangeulEnglishLanguageMode =
-                        modeCoordinator.currentMode == .hangeul ? .english : .hangeul
-                    // 설정 앱 미리보기에서 바꾼 언어는 실제 키보드의 마지막 언어로 저장하지 않는다
-                    applyLanguageMode(newMode, persist: !BaseKeyboardViewController.isPreview, isManualSwitch: true)
-                },
-                for: .touchUpInside
-            )
-        }
     }
 
     func applyLanguageMode(
@@ -516,7 +500,7 @@ private extension HangeulEnglishKeyboardCoreViewController {
         primaryLanguage = mode.languageIdentifier
         updateSuggestionLanguage(to: mode.languageIdentifier)
 
-        languageSwitchButtons.forEach {
+        languageSwitchButtonList.forEach {
             $0.updateLanguageMode(mode)
         }
         symbolKeyboardView.switchButton.updatePrimaryLanguageMode(mode)
