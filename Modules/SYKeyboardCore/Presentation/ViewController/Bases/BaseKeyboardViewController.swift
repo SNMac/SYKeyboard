@@ -487,7 +487,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             clipboardHistoryCoordinator.synchronizeIfNeeded()
         }
         // 이 콜백이 끝나면 UIKit이 XPC 스레드에서 문서 상태를 교체한 뒤 `textDidChange`를 보낸다.
-        // 그 사이에 걸린 반복 틱은 프록시를 건드리지 않고 `textDidChange` 끝으로 미룬다(#218)
+        // 그 사이에 걸린 반복 틱과 삭제 드래그 가장자리 틱은 프록시를 건드리지 않고 `textDidChange` 끝으로 미룬다(#218, #226)
         textDeletionCoordinator.beginAwaitingTextDidChange()
     }
 
@@ -530,7 +530,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             ) {
                 updateSuggestions()
             }
-            // `textWillChange` 뒤로 미뤄 둔 반복 틱을 실행한다. 이 콜백의 다른 처리가 모두 끝난 뒤여야 한다.
+            // `textWillChange` 뒤로 미뤄 둔 틱을 실행한다. 이 콜백의 다른 처리가 모두 끝난 뒤여야 한다.
             // 같은 캐시 범위 안이라 위에서 읽은 문맥을 다시 읽지 않는다
             textDeletionCoordinator.finishAwaitingTextDidChange()
         }
@@ -2025,6 +2025,14 @@ extension BaseKeyboardViewController: TextInteractionGestureControllerDelegate {
 
     final func deleteButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
         textDeletionCoordinator.handlePan(to: direction)
+    }
+
+    final func deleteButtonEdgePanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
+        textDeletionCoordinator.handleEdgePan(to: direction)
+    }
+
+    final func deleteButtonEdgePanStopped(_ controller: TextInteractionGestureController) {
+        textDeletionCoordinator.handleEdgePanStop()
     }
 
     final func deleteButtonPanStopped(_ controller: TextInteractionGestureController) {

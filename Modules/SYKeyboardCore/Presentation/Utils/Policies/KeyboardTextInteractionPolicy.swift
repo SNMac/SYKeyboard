@@ -1234,10 +1234,10 @@ enum KeyboardTextInteractionPolicy {
     /// 이 시간이 지나도록 오지 않으면 반복 틱을 더 미루지 않습니다. 가장 느린 반복 간격(0.1초)의 두 배입니다.
     static let textDidChangeWaitLimit: Double = 0.2
 
-    /// 반복 틱을 `textDidChange` 뒤로 미룰지 판단합니다.
+    /// 반복 틱이나 삭제 드래그 가장자리 틱을 `textDidChange` 뒤로 미룰지 판단합니다.
     ///
     /// UIKit은 `textWillChange`와 `textDidChange` 사이에 XPC 스레드에서 문서 상태를 교체합니다.
-    /// 그 사이에 텍스트 프록시를 읽거나 쓰면 교체와 겹쳐 크래시할 수 있습니다(#218).
+    /// 그 사이에 텍스트 프록시를 읽거나 쓰면 교체와 겹쳐 크래시할 수 있습니다(#218, #226).
     ///
     /// - Parameter elapsedSinceTextWillChange: 마지막 `textWillChange`부터 지난 시간(초).
     ///   짝이 되는 `textDidChange`를 이미 받았거나 `textWillChange`를 받은 적이 없으면 `nil`
