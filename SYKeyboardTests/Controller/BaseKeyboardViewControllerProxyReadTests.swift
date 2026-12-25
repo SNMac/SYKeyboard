@@ -104,6 +104,8 @@ struct BaseKeyboardViewControllerProxyReadTests {
         // 길게 누르기가 인식되면 첫 글자가 바로 입력돼 버퍼가 찬다. 크래시는 그 뒤 문서 상태가 리셋된 틱에서 났다
         controller.repeatTextInteractionWillPerform(button: button)
         controller.textWillChange(nil)
+        // 짝이 되는 textDidChange 전의 틱은 미뤄지므로(#218) 문서 상태 교체가 끝난 뒤의 틱을 본다
+        controller.textDidChange(nil)
         let writeCountBeforeTick = controller.proxy.writes.count
         controller.proxy.resetReadCounts()
 
@@ -150,6 +152,81 @@ struct BaseKeyboardViewControllerProxyReadTests {
         window.removeFromSuperview()
     }
 
+    @Test("textWillChange와 textDidChange 사이의 반복 틱은 프록시를 건드리지 않고 textDidChange에서 한 번 실행됨")
+    func testRepeatTickBetweenTextWillChangeAndTextDidChangeIsDeferred() {
+        let controller = TestProxyReadViewController()
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.addSubview(controller.view)
+        let button = DeleteButton(keyboard: .dubeolsik)
+        controller.repeatTextInteractionWillPerform(button: button)
+        controller.textWillChange(nil)
+        let writeCountBeforeTick = controller.proxy.writes.count
+        controller.proxy.resetReadCounts()
+
+        // UIKit은 이 사이에 XPC 스레드에서 문서 상태를 교체한다(#218). 틱이 두 번 걸려도 실행은 한 번이다
+        controller.performRepeatTextInteraction(for: button)
+        controller.performRepeatTextInteraction(for: button)
+
+        #expect(controller.proxy.readCounts.values.allSatisfy { $0 == 0 }, "\(controller.proxy.readCounts)")
+        #expect(controller.proxy.writes.count == writeCountBeforeTick)
+
+        controller.textDidChange(nil)
+
+        #expect(controller.proxy.writes.dropFirst(writeCountBeforeTick) == ["deleteBackward"])
+
+        controller.repeatTextInteractionDidPerform(button: button)
+        window.removeFromSuperview()
+    }
+
+    @Test("미뤄 둔 반복 틱은 손을 떼면 버려져 textDidChange에서 입력되지 않음")
+    func testDeferredRepeatTickIsDiscardedWhenRepeatEnds() {
+        let controller = TestProxyReadViewController()
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.addSubview(controller.view)
+        let button = PrimaryKeyButton(
+            keyboard: .dubeolsik,
+            button: .keyButton(primary: ["a"], secondary: nil)
+        )
+        controller.repeatTextInteractionWillPerform(button: button)
+        controller.textWillChange(nil)
+        controller.performRepeatTextInteraction(for: button)
+        controller.repeatTextInteractionDidPerform(button: button)
+        let writeCountAfterRelease = controller.proxy.writes.count
+
+        controller.textDidChange(nil)
+
+        #expect(controller.proxy.writes.count == writeCountAfterRelease)
+        window.removeFromSuperview()
+    }
+
+    @Test("textWillChange와 textDidChange 사이의 삭제 드래그 가장자리 틱은 프록시를 건드리지 않고 textDidChange에서 한 번 실행됨")
+    func testEdgePanBetweenTextWillChangeAndTextDidChangeIsDeferred() {
+        let controller = TestProxyReadViewController()
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.addSubview(controller.view)
+        let gesture = makeGestureController()
+        controller.textWillChange(nil)
+        controller.proxy.resetReadCounts()
+
+        controller.deleteButtonEdgePanning(gesture, to: .left)
+
+        #expect(controller.proxy.readCounts.values.allSatisfy { $0 == 0 }, "\(controller.proxy.readCounts)")
+        #expect(controller.proxy.writes.isEmpty)
+
+        controller.textDidChange(nil)
+
+        #expect(controller.proxy.writes == ["deleteBackward"])
+
+        // 가장자리를 벗어난 뒤에는 미뤄 둔 틱이 남지 않는다
+        controller.textWillChange(nil)
+        controller.deleteButtonEdgePanning(gesture, to: .left)
+        controller.deleteButtonEdgePanStopped(gesture)
+        controller.textDidChange(nil)
+
+        #expect(controller.proxy.writes == ["deleteBackward"])
+        window.removeFromSuperview()
+    }
+
     @Test("textWillChange에서 읽은 값을 textDidChange가 다시 읽음")
     func testTextDidChangeRereadsValuesReadInTextWillChange() {
         let controller = TestProxyReadViewController()
@@ -178,6 +255,16 @@ struct BaseKeyboardViewControllerProxyReadTests {
 }
 
 // MARK: - Test Helpers
+
+/// 제스처 delegate 메서드는 `controller` 인자를 쓰지 않으므로 빈 컨트롤러를 넘긴다
+@MainActor
+private func makeGestureController() -> TextInteractionGestureController {
+    TextInteractionGestureController(
+        keyboardHStackView: UIStackView(),
+        getCurrentPressedButton: { nil },
+        setCurrentPressedButton: { _ in }
+    )
+}
 
 @MainActor
 private final class TestProxyReadViewController: BaseKeyboardViewController {

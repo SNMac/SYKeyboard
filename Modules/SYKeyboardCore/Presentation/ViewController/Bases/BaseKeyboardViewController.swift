@@ -15,8 +15,11 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
+    /// 수명주기 로그에서 VC 인스턴스를 구분하는 주소 표기.
+    /// category에 넣으면 인스턴스마다 `os_log` 객체가 생겨 프로세스가 끝날 때까지 남으므로 메시지에 넣는다
+    private var instanceLogTag: String { "<\(Unmanaged.passUnretained(self).toOpaque())>" }
     private let performanceSignposter = OSSignposter(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
         category: "KeyboardLifecycle"
@@ -90,6 +93,11 @@ open class BaseKeyboardViewController: UIInputViewController {
     private var returnButtonList: [ReturnButton] {
         return primaryKeyboardViews.map(\.returnButton)
         + [symbolKeyboardView.returnButton, numericKeyboardView.returnButton]
+    }
+    /// 한영 전환 버튼 배열. 한영 통합 키보드가 아니면 비어 있다
+    public final var languageSwitchButtonList: [LanguageSwitchButton] {
+        return primaryKeyboardViews.compactMap(\.languageSwitchButton)
+        + [symbolKeyboardView.languageSwitchButton, numericKeyboardView.languageSwitchButton].compactMap { $0 }
     }
     /// 전체 키보드 버튼 배열
     private var allKeyboardButtonList: [BaseKeyboardButton] {
@@ -325,13 +333,13 @@ open class BaseKeyboardViewController: UIInputViewController {
 
     deinit {
         KeyboardDiagnostics.controllerDidDeinit()
-        logger.debug("\(String(describing: type(of: self))) deinit")
+        logger.debug("\(String(describing: type(of: self))) deinit \(self.instanceLogTag, privacy: .public)")
     }
 
     // MARK: - Lifecycle
 
     open override func loadView() {
-        logger.debug("loadView")
+        logger.debug("loadView \(self.instanceLogTag, privacy: .public)")
         let state = performanceSignposter.beginInterval("KeyboardLoadView")
         defer { performanceSignposter.endInterval("KeyboardLoadView", state) }
 
@@ -345,7 +353,7 @@ open class BaseKeyboardViewController: UIInputViewController {
         defer { performanceSignposter.endInterval("KeyboardViewDidLoad", state) }
 
         super.viewDidLoad()
-        logger.debug("viewDidLoad")
+        logger.debug("viewDidLoad \(self.instanceLogTag, privacy: .public)")
         KeyboardDiagnostics.installConstraintConflictLogging()
         resetInputBuffer()
         setupUI()
@@ -377,7 +385,7 @@ open class BaseKeyboardViewController: UIInputViewController {
         defer { performanceSignposter.endInterval("KeyboardViewWillAppear", state) }
 
         super.viewWillAppear(animated)
-        logger.debug("viewWillAppear")
+        logger.debug("viewWillAppear \(self.instanceLogTag, privacy: .public)")
         attachKeyboardViewIfNeeded()
         if !BaseKeyboardViewController.isPreview { setKeyboardHeight() }
         updateSplitLayout()
@@ -408,7 +416,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     }
 
     open override func viewDidAppear(_ animated: Bool) {
-        logger.debug("viewDidAppear")
+        logger.debug("viewDidAppear \(self.instanceLogTag, privacy: .public)")
         let state = performanceSignposter.beginInterval("KeyboardViewDidAppear")
         defer { performanceSignposter.endInterval("KeyboardViewDidAppear", state) }
 
@@ -471,12 +479,16 @@ open class BaseKeyboardViewController: UIInputViewController {
             suggestionSelectionCoordinator.captureSentTextSnapshot()
             resetInputBuffer()
             updateKeyboardType()
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
             clipboardHistoryCoordinator.closePanelIfNeeded()
             clipboardHistoryCoordinator.synchronizeIfNeeded()
         }
+        // 이 콜백이 끝나면 UIKit이 XPC 스레드에서 문서 상태를 교체한 뒤 `textDidChange`를 보낸다.
+        // 그 사이에 걸린 반복 틱과 삭제 드래그 가장자리 틱은 프록시를 건드리지 않고 `textDidChange` 끝으로 미룬다(#218, #226)
+        textDeletionCoordinator.beginAwaitingTextDidChange()
     }
 
     open override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -509,6 +521,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             oldKeyboardType = textDocument.keyboardType
             oldTextContentType = textDocument.textContentType
             if inputTraitsDidChange { self.inputTraitsDidChange() }
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
@@ -517,6 +530,9 @@ open class BaseKeyboardViewController: UIInputViewController {
             ) {
                 updateSuggestions()
             }
+            // `textWillChange` 뒤로 미뤄 둔 틱을 실행한다. 이 콜백의 다른 처리가 모두 끝난 뒤여야 한다.
+            // 같은 캐시 범위 안이라 위에서 읽은 문맥을 다시 읽지 않는다
+            textDeletionCoordinator.finishAwaitingTextDidChange()
         }
     }
     
@@ -533,7 +549,7 @@ open class BaseKeyboardViewController: UIInputViewController {
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isKeyboardAppeared = false
-        KeyboardDiagnostics.log("keyboard will disappear")
+        KeyboardDiagnostics.log("keyboard will disappear animated=\(animated)")
         textDeletionCoordinator.stopRepeatInputTracking()
         clipboardHistoryCoordinator.closePanelIfNeeded()
         suggestionSelectionCoordinator.hideSuggestionRemovalConfirmation()
@@ -543,6 +559,12 @@ open class BaseKeyboardViewController: UIInputViewController {
         suggestionSelectionCoordinator.discardSentTextSnapshot()
         resetInputBuffer()
         suggestionController.saveNGramData()
+    }
+
+    open override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // 사라지는 도중에 난 크래시인지 끝난 뒤에 난 크래시인지 리포트에서 구분한다
+        KeyboardDiagnostics.log("keyboard did disappear")
     }
 
     // MARK: - Overridable Methods
@@ -560,6 +582,9 @@ open class BaseKeyboardViewController: UIInputViewController {
     /// iOS는 키보드 확장에 `textWillChange`/`textDidChange`의 `textInput`을 nil로 주므로
     /// 필드 객체의 동일성으로는 포커스 변경을 알 수 없다. trait 변화가 대신 쓸 수 있는 신호다
     open func inputTraitsDidChange() {}
+
+    /// 한영 전환 버튼을 누르면 호출된다. 한 번 누를 때 한 번만 불린다
+    open func languageSwitchButtonDidTap() {}
 
     /// `UIKeyboardType`에 맞는 키보드 레이아웃으로 업데이트하는 메서드
     open func updateKeyboardType() { fatalError("메서드가 오버라이딩 되지 않았습니다.") }
@@ -945,9 +970,14 @@ extension BaseKeyboardViewController {
     }
 
     /// 언어 전환 전에 진행 중인 반복·삭제·버튼 상호작용을 종료합니다.
+    ///
+    /// 누르고 있는 한영 전환 버튼은 비우지 않습니다. 입력 필드가 바뀌어 언어를 다시 정하는 중이라면 아직 처리하지 않은 누름이고,
+    /// 버튼을 눌러 전환하는 중이라면 이어서 불리는 `setExclusiveButtonAction()`의 액션이 비웁니다
     public final func stopInputInteractionsForLanguageChange() {
         textDeletionCoordinator.stopRepeatInputTracking()
-        buttonStateController.currentPressedButton = nil
+        if !(buttonStateController.currentPressedButton is LanguageSwitchButton) {
+            buttonStateController.currentPressedButton = nil
+        }
         buttonStateController.isShiftButtonPressed = false
     }
 
@@ -1060,6 +1090,7 @@ private extension BaseKeyboardViewController {
         setButtonFeedbackAction()
         setTextInteractableButtonAction()
         setSwitchButtonAction()
+        setLanguageSwitchButtonAction()
         setExclusiveButtonAction()
         setChevronButtonAction()
     }
@@ -1308,26 +1339,28 @@ private extension BaseKeyboardViewController {
 
     func makeTextInputAction() -> UIAction {
         return UIAction { [weak self] action in
-            guard let self, let currentButton = action.sender as? TextInteractable else { return }
-
-            if currentButton.isProgrammaticCall {
-                performTextInteraction(for: currentButton)
-            } else {
-                if let currentPressedButton = buttonStateController.currentPressedButton,
-                   currentPressedButton == currentButton {
-                    performTextInteraction(for: currentButton)
-                }
-            }
+            guard let self, let currentButton = action.sender as? TextInteractable,
+                  isActivePress(of: currentButton) else { return }
+            performTextInteraction(for: currentButton)
         }
     }
 
+    /// 아직 처리하지 않은 누름인지 여부.
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 `touchUpInside`를 코드로 보내 먼저 처리한다.
+    /// 그 뒤 손가락을 뗄 때 오는 `touchUpInside`는 눌린 버튼이 이미 바뀌었으므로 처리하지 않는다
+    func isActivePress(of button: TextInteractable) -> Bool {
+        return button.isProgrammaticCall || buttonStateController.currentPressedButton === button
+    }
+
+    /// 액션은 자기가 붙는 `button`을 약하게 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼 순환 참조가 되어
+    /// VC가 해제돼도 버튼이 하위 뷰째 남는다(#219). 버튼 종류는 기호 자판 전환으로 바뀌므로 탭 시점에 읽는다
     func addInputActionToSymbolTextInterableButton(_ button: TextInteractable) {
         addInputActionToTextInterableButton(button)
 
         switch button.type {
         case .keyButton where KeyboardSymbolInputPolicy.isApostropheKey(button.type):
-            let switchToPrimaryKeyboard = UIAction { [weak self] _ in
-                guard let self else { return }
+            let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterApostropheInput(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1339,8 +1372,8 @@ private extension BaseKeyboardViewController {
             button.addAction(switchToPrimaryKeyboard, for: .touchUpInside)
 
         case .spaceButton, .returnButton:
-            let switchToPrimaryKeyboard = UIAction { [weak self] _ in
-                guard let self else { return }
+            let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterSpaceOrReturn(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1357,7 +1390,10 @@ private extension BaseKeyboardViewController {
 
         default:
             if KeyboardSymbolInputPolicy.shouldMarkSymbolInput(buttonType: button.type) {
-                let additionalInputAction = UIAction { [weak self] _ in self?.isSymbolInput = true }
+                let additionalInputAction = UIAction { [weak self, weak button] _ in
+                    guard let self, let button, isActivePress(of: button) else { return }
+                    isSymbolInput = true
+                }
                 button.addAction(additionalInputAction, for: .touchUpInside)
             }
         }
@@ -1453,6 +1489,19 @@ private extension BaseKeyboardViewController {
         (primaryKeyboardViews.map(\.switchButton)
          + [symbolKeyboardView.switchButton, numericKeyboardView.switchButton])
             .forEach { addGesturesToSwitchButton($0) }
+    }
+
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 그때 `touchUpInside`를 먼저 보낸다. 이미 처리한 누름을
+    /// 손가락을 뗄 때 다시 처리하지 않도록 눌린 버튼인지 확인한다. 눌린 버튼을 비우는 `setExclusiveButtonAction()`보다 먼저 등록해야 한다
+    func setLanguageSwitchButtonAction() {
+        languageSwitchButtonList.forEach { languageSwitchButton in
+            let switchLanguage = UIAction { [weak self, weak languageSwitchButton] _ in
+                guard let self, let languageSwitchButton,
+                      buttonStateController.currentPressedButton === languageSwitchButton else { return }
+                languageSwitchButtonDidTap()
+            }
+            languageSwitchButton.addAction(switchLanguage, for: .touchUpInside)
+        }
     }
 
     func addGesturesToSwitchButton(_ button: SwitchButton) {
@@ -1768,6 +1817,9 @@ extension BaseKeyboardViewController {
 
     final public func performRepeatTextInteraction(for button: TextInteractable) {
         guard self.view.window != nil else { return }
+        // `textWillChange`와 `textDidChange` 사이의 틱은 문서 상태 교체와 겹치므로 `textDidChange` 뒤로 미룬다(#218).
+        // 반복을 멈추는 것이 아니다. 키보드가 쓴 글자마다 콜백을 보내는 입력창에서도 반복은 이어진다
+        guard !textDeletionCoordinator.deferRepeatTickIfAwaitingTextDidChange(for: button) else { return }
 
         // 틱 하나에서 같은 프록시 값을 다시 읽지 않는다. 반복 중 문서 상태 교체와 겹친 읽기는 크래시한다(#198, #200)
         textDocument.withReadCaching {
@@ -1973,6 +2025,14 @@ extension BaseKeyboardViewController: TextInteractionGestureControllerDelegate {
 
     final func deleteButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
         textDeletionCoordinator.handlePan(to: direction)
+    }
+
+    final func deleteButtonEdgePanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
+        textDeletionCoordinator.handleEdgePan(to: direction)
+    }
+
+    final func deleteButtonEdgePanStopped(_ controller: TextInteractionGestureController) {
+        textDeletionCoordinator.handleEdgePanStop()
     }
 
     final func deleteButtonPanStopped(_ controller: TextInteractionGestureController) {

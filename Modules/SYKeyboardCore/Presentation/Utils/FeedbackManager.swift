@@ -22,7 +22,7 @@ final class FeedbackManager {
     
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
     
     /// 햅틱 피드백 생성기

@@ -6,7 +6,7 @@
 //
 
 /// 한글 키보드 종류 관리용
-public enum HangeulKeyboardType: Int {
+public enum HangeulKeyboardType: Int, Sendable {
     case naratgeul
     case cheonjiin
     case dubeolsik

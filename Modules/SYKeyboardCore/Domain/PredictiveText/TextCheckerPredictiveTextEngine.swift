@@ -29,7 +29,7 @@ final public class TextCheckerPredictiveTextEngine: PredictiveTextProvider {
     
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
     
     /// `SuggestionController`의 TextChecker 큐에서만 접근한다.

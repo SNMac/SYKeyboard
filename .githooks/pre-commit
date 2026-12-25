@@ -1,0 +1,3 @@
+#!/bin/bash
+# 켜기: git config core.hooksPath .githooks (클론마다 한 번)
+exec "$(git rev-parse --show-toplevel)/scripts/check-conventions.sh"

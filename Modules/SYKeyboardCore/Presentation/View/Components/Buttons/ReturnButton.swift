@@ -16,12 +16,18 @@ final public class ReturnButton: SecondaryButton, TextInteractable {
     
     public let type: TextInteractableType = .returnButton
     private var currentReturnKeyType: ReturnKeyType = .default
+    /// 리턴 키 종류별로 한 번 만든 이미지.
+    /// `update(for:)`는 `textWillChange`·`textDidChange`마다 불리므로 그때마다 기호 이미지를 다시 찾지 않는다.
+    /// 이미지가 있는 종류는 버튼을 만들 때 준비한다. UIKit의 fallback trait 전역이 해제된 객체를 가리킨 채 남으면
+    /// `textWillChange`에서 `UIImage(systemName:)`이 크래시하지만, VC를 만드는 동안에는 UIKit이 올바른 값을 넣어 둔다(#226)
+    private var imageCache: [ReturnKeyType: UIImage] = [:]
     
     // MARK: - Initializer
     
     public override init(keyboard: SYKeyboardType) {
         super.init(keyboard: keyboard)
         setupUI()
+        _ = cachedImage(for: .default)
     }
     
     @MainActor required init?(coder: NSCoder) {
@@ -39,7 +45,7 @@ final public class ReturnButton: SecondaryButton, TextInteractable {
     
     func update(for returnKeyType: ReturnKeyType) {
         currentReturnKeyType = returnKeyType
-        primaryKeyListImageView.image = returnKeyType.image
+        primaryKeyListImageView.image = cachedImage(for: returnKeyType)
         
         self.configurationUpdateHandler = { [weak self] button in
             guard let self else { return }
@@ -98,6 +104,13 @@ private extension ReturnButton {
     func updateForegroundColor(_ color: UIColor?) {
         primaryKeyListLabel.textColor = color
         primaryKeyListImageView.tintColor = color
+    }
+
+    func cachedImage(for returnKeyType: ReturnKeyType) -> UIImage? {
+        if let image = imageCache[returnKeyType] { return image }
+        let image = returnKeyType.image
+        imageCache[returnKeyType] = image
+        return image
     }
 }
 

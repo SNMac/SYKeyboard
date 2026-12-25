@@ -102,7 +102,7 @@ final public class NGramPredictiveTextEngine: PredictiveTextProvider {
 
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
     
     /// 언어 식별자 (예: "ko", "en")

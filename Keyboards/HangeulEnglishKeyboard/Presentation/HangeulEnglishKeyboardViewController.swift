@@ -21,7 +21,7 @@ final class HangeulEnglishKeyboardViewController: HangeulEnglishKeyboardCoreView
 
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
 
     // MARK: - Initializer
@@ -87,6 +87,9 @@ private extension HangeulEnglishKeyboardViewController {
         }
         KeyboardDiagnostics.recordValue = { value, key in
             Crashlytics.crashlytics().setCustomValue(value, forKey: key)
+        }
+        KeyboardDiagnostics.recordNonFatal = { error in
+            Crashlytics.crashlytics().record(error: error)
         }
     }
 }

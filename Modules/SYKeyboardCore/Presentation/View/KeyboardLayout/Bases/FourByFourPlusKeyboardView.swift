@@ -14,7 +14,7 @@ open class FourByFourPlusKeyboardView: UIView {
     
     private lazy var logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Unknown Bundle",
-        category: "\(String(describing: type(of: self))) <\(Unmanaged.passUnretained(self).toOpaque())>"
+        category: String(describing: type(of: self))
     )
     
     /// 키보드 종류

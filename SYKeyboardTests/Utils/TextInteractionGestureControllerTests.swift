@@ -220,6 +220,59 @@ struct TextInteractionGestureControllerTests {
         #expect(delegate.primaryPanningCount == 1)
     }
 
+    @Test("삭제 pan이 창 가장자리에 머물면 타이머가 가장자리 삭제를 보내고, 구역을 벗어나면 멈춤을 한 번 알림")
+    func testDeletePanEdgeTimerUsesEdgeCallbacks() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 300))
+        let button = DeleteButton(keyboard: .dubeolsik)
+        window.addSubview(button)
+        var currentPressedButton: BaseKeyboardButton? = button
+        let delegate = TextInteractionGestureDelegateSpy()
+        let controller = TextInteractionGestureController(
+            keyboardHStackView: UIView(),
+            getCurrentPressedButton: { currentPressedButton },
+            setCurrentPressedButton: { currentPressedButton = $0 }
+        )
+        let gesture = TestPanGestureRecognizer()
+        let oldCursorActiveDistance = UserDefaultsManager.shared.cursorActiveDistance
+        let oldCursorMoveInterval = UserDefaultsManager.shared.cursorMoveInterval
+
+        controller.delegate = delegate
+        UserDefaultsManager.shared.cursorActiveDistance = 0
+        UserDefaultsManager.shared.cursorMoveInterval = 5
+        defer {
+            UserDefaultsManager.shared.cursorActiveDistance = oldCursorActiveDistance
+            UserDefaultsManager.shared.cursorMoveInterval = oldCursorMoveInterval
+        }
+
+        button.addGestureRecognizer(gesture)
+        gesture.state = .began
+        gesture.location = CGPoint(x: 100, y: 0)
+        controller.panGestureHandler(gesture)
+        gesture.state = .changed
+        gesture.location = CGPoint(x: 5, y: 0)
+        controller.panGestureHandler(gesture)
+
+        // 손가락 이동은 바로 보내고, 그 뒤 가만히 있는 동안은 타이머가 보낸다
+        #expect(delegate.deletePanDirections == [.left])
+        let deadline = Date(timeIntervalSinceNow: 3)
+        while delegate.deleteEdgePanDirections.isEmpty, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        #expect(delegate.deleteEdgePanDirections.first == .left)
+        #expect(delegate.deletePanDirections == [.left])
+        #expect(delegate.deleteEdgePanStoppedCount == 0)
+
+        gesture.location = CGPoint(x: 100, y: 0)
+        controller.panGestureHandler(gesture)
+        #expect(delegate.deleteEdgePanStoppedCount == 1)
+
+        // 이미 멈춘 뒤 pan이 끝나도 가장자리 멈춤을 다시 알리지 않는다
+        gesture.state = .ended
+        controller.panGestureHandler(gesture)
+        #expect(delegate.deleteEdgePanStoppedCount == 1)
+        #expect(delegate.deletePanStoppedCount == 1)
+    }
+
     @Test("삭제 long press 제스처 상태는 실제 종료까지 유지")
     func testDeleteLongPressOwnsGesturingStateUntilEnd() {
         let keyboardHStackView = UIView()
@@ -254,6 +307,9 @@ struct TextInteractionGestureControllerTests {
 @MainActor
 private final class TextInteractionGestureDelegateSpy: TextInteractionGestureControllerDelegate {
     var primaryCursorDragActivatedCount = 0
+    var deletePanDirections: [PanDirection] = []
+    var deleteEdgePanDirections: [PanDirection] = []
+    var deleteEdgePanStoppedCount = 0
     var deletePanStoppedCount = 0
     var primaryPanStoppedCount = 0
     var primaryPanningCount = 0
@@ -266,7 +322,17 @@ private final class TextInteractionGestureDelegateSpy: TextInteractionGestureCon
         primaryPanningCount += 1
     }
 
-    func deleteButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {}
+    func deleteButtonPanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
+        deletePanDirections.append(direction)
+    }
+
+    func deleteButtonEdgePanning(_ controller: TextInteractionGestureController, to direction: PanDirection) {
+        deleteEdgePanDirections.append(direction)
+    }
+
+    func deleteButtonEdgePanStopped(_ controller: TextInteractionGestureController) {
+        deleteEdgePanStoppedCount += 1
+    }
 
     func primaryButtonPanStopped(_ controller: TextInteractionGestureController) {
         primaryPanStoppedCount += 1

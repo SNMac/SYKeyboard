@@ -17,6 +17,9 @@ final public class ShiftButton: SecondaryButton {
     private let keyboard: SYKeyboardType
     
     private let imageConfig = UIImage.SymbolConfiguration(pointSize: FontSize.imageMedium, weight: .medium, scale: .large)
+    /// 심볼 이름별로 한 번 만든 이미지. 자동 대문자 판정이 `textWillChange`마다 이미지를 바꾸므로 버튼을 만들 때 준비한다.
+    /// 이유는 `ReturnButton.imageCache`와 같다(#226)
+    private var imageCache: [String: UIImage] = [:]
     
     // MARK: - Initializer
     
@@ -45,10 +48,10 @@ final public class ShiftButton: SecondaryButton {
         case .dubeolsik, .qwerty:
             if isShifted {
                 self.isGesturing = true
-                primaryKeyListImageView.image = UIImage(systemName: "shift.fill")?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+                primaryKeyListImageView.image = cachedImage(systemName: "shift.fill")
             } else {
                 self.isGesturing = false
-                primaryKeyListImageView.image = UIImage(systemName: "shift")?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+                primaryKeyListImageView.image = cachedImage(systemName: "shift")
             }
         case .symbol:
             if isShifted {
@@ -67,11 +70,11 @@ final public class ShiftButton: SecondaryButton {
             if isCapsLocked {
                 self.isPressed = true
                 self.isGesturing = true
-                primaryKeyListImageView.image = UIImage(systemName: "capslock.fill")?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+                primaryKeyListImageView.image = cachedImage(systemName: "capslock.fill")
             } else {
                 self.isPressed = false
                 self.isGesturing = false
-                primaryKeyListImageView.image = UIImage(systemName: "shift")?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+                primaryKeyListImageView.image = cachedImage(systemName: "shift")
             }
         default:
             assertionFailure("도달할 수 없는 case 입니다.")
@@ -89,7 +92,10 @@ private extension ShiftButton {
     func setStyles() {
         switch keyboard {
         case .dubeolsik, .qwerty:
-            primaryKeyListImageView.image = UIImage(systemName: "shift")?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+            primaryKeyListImageView.image = cachedImage(systemName: "shift")
+            // 시프트와 Caps Lock이 켜졌을 때 쓰는 이미지
+            _ = cachedImage(systemName: "shift.fill")
+            _ = cachedImage(systemName: "capslock.fill")
         case .symbol:
             primaryKeyListLabel.text = "1/2"
             primaryKeyListLabel.font = .monospacedSystemFont(ofSize: FontSize.stringKeyMedium, weight: .regular)
@@ -100,5 +106,12 @@ private extension ShiftButton {
         case .naratgeul, .cheonjiin, .numeric, .tenKey:
             assertionFailure("도달할 수 없는 case 입니다.")
         }
+    }
+
+    func cachedImage(systemName: String) -> UIImage? {
+        if let image = imageCache[systemName] { return image }
+        let image = UIImage(systemName: systemName)?.withConfiguration(imageConfig).withTintColor(.label, renderingMode: .alwaysOriginal)
+        imageCache[systemName] = image
+        return image
     }
 }
