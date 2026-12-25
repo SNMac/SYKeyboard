@@ -42,7 +42,9 @@ struct HangeulEnglishKeyboardCoreViewControllerProxyReadTests {
                 controller.viewWillAppear(false)
 
                 // 한/A 전환은 UIAction 클로저를 지나며 마지막 언어를 저장한다(withLastLanguageMode가 되돌림)
-                controller.primaryKeyboardView.languageSwitchButton?.sendActions(for: .touchUpInside)
+                let languageSwitchButton = controller.primaryKeyboardView.languageSwitchButton
+                languageSwitchButton?.sendActions(for: .touchDown)
+                languageSwitchButton?.sendActions(for: .touchUpInside)
                 // 전환 클로저가 실제로 돌았는지 고정한다. 버튼이 nil이면 optional chaining이 조용히 건너뛴다
                 #expect(UserDefaultsManager.shared.lastHangeulEnglishLanguageMode == .english)
                 controller.textWillChange(nil)
@@ -60,7 +62,7 @@ struct HangeulEnglishKeyboardCoreViewControllerProxyReadTests {
 // MARK: - Test Helpers
 
 @MainActor
-private final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKeyboardCoreViewController {
+final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKeyboardCoreViewController {
     let proxy = CountingTextDocumentProxy()
 
     override var textDocumentProxy: any UITextDocumentProxy {
@@ -71,7 +73,7 @@ private final class TestHangeulEnglishProxyReadViewController: HangeulEnglishKey
 /// VC `init()`이 읽는 마지막 언어를 바꾸고, body가 끝나면 원래 저장값으로 되돌린다.
 /// 한/A 전환이 `persist: true`로 다시 저장하므로 테스트 본문 전체를 감싼다
 @MainActor
-private func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: () -> Void) {
+func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: () throws -> Void) rethrows {
     let storage = UserDefaultsManager.shared.storage
     let key = UserDefaultsKeys.lastHangeulEnglishLanguageMode
     let original = storage.object(forKey: key)
@@ -84,5 +86,5 @@ private func withLastLanguageMode(_ mode: HangeulEnglishLanguageMode, _ body: ()
     }
 
     UserDefaultsManager.shared.lastHangeulEnglishLanguageMode = mode
-    body()
+    try body()
 }

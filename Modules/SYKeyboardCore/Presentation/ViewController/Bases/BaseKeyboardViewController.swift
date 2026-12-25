@@ -94,6 +94,11 @@ open class BaseKeyboardViewController: UIInputViewController {
         return primaryKeyboardViews.map(\.returnButton)
         + [symbolKeyboardView.returnButton, numericKeyboardView.returnButton]
     }
+    /// 한영 전환 버튼 배열. 한영 통합 키보드가 아니면 비어 있다
+    public final var languageSwitchButtonList: [LanguageSwitchButton] {
+        return primaryKeyboardViews.compactMap(\.languageSwitchButton)
+        + [symbolKeyboardView.languageSwitchButton, numericKeyboardView.languageSwitchButton].compactMap { $0 }
+    }
     /// 전체 키보드 버튼 배열
     private var allKeyboardButtonList: [BaseKeyboardButton] {
         return primaryKeyboardViews.flatMap(\.allButtonList)
@@ -474,6 +479,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             suggestionSelectionCoordinator.captureSentTextSnapshot()
             resetInputBuffer()
             updateKeyboardType()
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
@@ -515,6 +521,7 @@ open class BaseKeyboardViewController: UIInputViewController {
             oldKeyboardType = textDocument.keyboardType
             oldTextContentType = textDocument.textContentType
             if inputTraitsDidChange { self.inputTraitsDidChange() }
+            switchGestureController.closeOverlaysOnHiddenKeyboards()
             updateReturnButtonType()
             updateReturnButtonEnabled()
             updateSuggestionBarHidden()
@@ -575,6 +582,9 @@ open class BaseKeyboardViewController: UIInputViewController {
     /// iOS는 키보드 확장에 `textWillChange`/`textDidChange`의 `textInput`을 nil로 주므로
     /// 필드 객체의 동일성으로는 포커스 변경을 알 수 없다. trait 변화가 대신 쓸 수 있는 신호다
     open func inputTraitsDidChange() {}
+
+    /// 한영 전환 버튼을 누르면 호출된다. 한 번 누를 때 한 번만 불린다
+    open func languageSwitchButtonDidTap() {}
 
     /// `UIKeyboardType`에 맞는 키보드 레이아웃으로 업데이트하는 메서드
     open func updateKeyboardType() { fatalError("메서드가 오버라이딩 되지 않았습니다.") }
@@ -960,9 +970,14 @@ extension BaseKeyboardViewController {
     }
 
     /// 언어 전환 전에 진행 중인 반복·삭제·버튼 상호작용을 종료합니다.
+    ///
+    /// 누르고 있는 한영 전환 버튼은 비우지 않습니다. 입력 필드가 바뀌어 언어를 다시 정하는 중이라면 아직 처리하지 않은 누름이고,
+    /// 버튼을 눌러 전환하는 중이라면 이어서 불리는 `setExclusiveButtonAction()`의 액션이 비웁니다
     public final func stopInputInteractionsForLanguageChange() {
         textDeletionCoordinator.stopRepeatInputTracking()
-        buttonStateController.currentPressedButton = nil
+        if !(buttonStateController.currentPressedButton is LanguageSwitchButton) {
+            buttonStateController.currentPressedButton = nil
+        }
         buttonStateController.isShiftButtonPressed = false
     }
 
@@ -1075,6 +1090,7 @@ private extension BaseKeyboardViewController {
         setButtonFeedbackAction()
         setTextInteractableButtonAction()
         setSwitchButtonAction()
+        setLanguageSwitchButtonAction()
         setExclusiveButtonAction()
         setChevronButtonAction()
     }
@@ -1323,17 +1339,17 @@ private extension BaseKeyboardViewController {
 
     func makeTextInputAction() -> UIAction {
         return UIAction { [weak self] action in
-            guard let self, let currentButton = action.sender as? TextInteractable else { return }
-
-            if currentButton.isProgrammaticCall {
-                performTextInteraction(for: currentButton)
-            } else {
-                if let currentPressedButton = buttonStateController.currentPressedButton,
-                   currentPressedButton == currentButton {
-                    performTextInteraction(for: currentButton)
-                }
-            }
+            guard let self, let currentButton = action.sender as? TextInteractable,
+                  isActivePress(of: currentButton) else { return }
+            performTextInteraction(for: currentButton)
         }
+    }
+
+    /// 아직 처리하지 않은 누름인지 여부.
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 `touchUpInside`를 코드로 보내 먼저 처리한다.
+    /// 그 뒤 손가락을 뗄 때 오는 `touchUpInside`는 눌린 버튼이 이미 바뀌었으므로 처리하지 않는다
+    func isActivePress(of button: TextInteractable) -> Bool {
+        return button.isProgrammaticCall || buttonStateController.currentPressedButton === button
     }
 
     /// 액션은 자기가 붙는 `button`을 약하게 캡처한다. 강하게 캡처하면 버튼 → 액션 → 클로저 → 버튼 순환 참조가 되어
@@ -1344,7 +1360,7 @@ private extension BaseKeyboardViewController {
         switch button.type {
         case .keyButton where KeyboardSymbolInputPolicy.isApostropheKey(button.type):
             let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
-                guard let self, let button else { return }
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterApostropheInput(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1357,7 +1373,7 @@ private extension BaseKeyboardViewController {
 
         case .spaceButton, .returnButton:
             let switchToPrimaryKeyboard = UIAction { [weak self, weak button] _ in
-                guard let self, let button else { return }
+                guard let self, let button, isActivePress(of: button) else { return }
                 if KeyboardSymbolInputPolicy.shouldSwitchToPrimaryAfterSpaceOrReturn(
                     buttonType: button.type,
                     keyboardType: textDocument.keyboardType ?? .default,
@@ -1374,7 +1390,10 @@ private extension BaseKeyboardViewController {
 
         default:
             if KeyboardSymbolInputPolicy.shouldMarkSymbolInput(buttonType: button.type) {
-                let additionalInputAction = UIAction { [weak self] _ in self?.isSymbolInput = true }
+                let additionalInputAction = UIAction { [weak self, weak button] _ in
+                    guard let self, let button, isActivePress(of: button) else { return }
+                    isSymbolInput = true
+                }
                 button.addAction(additionalInputAction, for: .touchUpInside)
             }
         }
@@ -1470,6 +1489,19 @@ private extension BaseKeyboardViewController {
         (primaryKeyboardViews.map(\.switchButton)
          + [symbolKeyboardView.switchButton, numericKeyboardView.switchButton])
             .forEach { addGesturesToSwitchButton($0) }
+    }
+
+    /// 누른 채로 다른 버튼을 누르면 `ButtonStateController`가 그때 `touchUpInside`를 먼저 보낸다. 이미 처리한 누름을
+    /// 손가락을 뗄 때 다시 처리하지 않도록 눌린 버튼인지 확인한다. 눌린 버튼을 비우는 `setExclusiveButtonAction()`보다 먼저 등록해야 한다
+    func setLanguageSwitchButtonAction() {
+        languageSwitchButtonList.forEach { languageSwitchButton in
+            let switchLanguage = UIAction { [weak self, weak languageSwitchButton] _ in
+                guard let self, let languageSwitchButton,
+                      buttonStateController.currentPressedButton === languageSwitchButton else { return }
+                languageSwitchButtonDidTap()
+            }
+            languageSwitchButton.addAction(switchLanguage, for: .touchUpInside)
+        }
     }
 
     func addGesturesToSwitchButton(_ button: SwitchButton) {

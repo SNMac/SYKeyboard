@@ -156,10 +156,210 @@ struct SwitchGestureControllerTests {
 
         #expect(environment.currentPressedButton() === otherButton)
     }
+
+    @Test("다른 버튼이 눌린 상태에서 취소된 pan은 현재 버튼을 해제하지 않음", arguments: [true, false])
+    func test취소된Pan_다른현재버튼보존(isKeyboardSelectPan: Bool) {
+        let otherButton = LanguageSwitchButton(mode: .hangeul)
+        let environment = makeEnvironment(currentPressedButton: otherButton)
+        let gesture = TestPanGestureRecognizer(state: .cancelled)
+
+        environment.handler.switchButton.addGestureRecognizer(gesture)
+
+        if isKeyboardSelectPan {
+            environment.controller.keyboardSelectPanGestureHandler(gesture)
+        } else {
+            environment.controller.oneHandedModeSelectPanGestureHandler(gesture)
+        }
+
+        #expect(environment.currentPressedButton() === otherButton)
+    }
+
+    @Test("눌려 있고 지금 보이는 자판에 있는 전환 버튼에서만 제스처를 시작")
+    func test제스처시작조건() {
+        let hangeulHandler = SwitchGestureHandlingSpy(keyboard: .dubeolsik)
+        let englishHandler = SwitchGestureHandlingSpy(keyboard: .qwerty)
+        var currentKeyboard = SYKeyboardType.dubeolsik
+        var pressedButton: BaseKeyboardButton? = hangeulHandler.switchButton
+        let controller = makeController(hangeul: hangeulHandler,
+                                        english: englishHandler,
+                                        getCurrentKeyboard: { currentKeyboard },
+                                        getCurrentPressedButton: { pressedButton },
+                                        setCurrentPressedButton: { pressedButton = $0 })
+        let gesture = TestPanGestureRecognizer()
+        hangeulHandler.switchButton.addGestureRecognizer(gesture)
+
+        #expect(controller.gestureRecognizerShouldBegin(gesture))
+
+        // 누르고 있는 동안 언어가 바뀌어 버튼이 가려진 경우
+        currentKeyboard = .qwerty
+        #expect(controller.gestureRecognizerShouldBegin(gesture) == false)
+
+        // 다른 버튼을 눌러 눌림이 풀린 경우
+        currentKeyboard = .dubeolsik
+        pressedButton = LanguageSwitchButton(mode: .hangeul)
+        #expect(controller.gestureRecognizerShouldBegin(gesture) == false)
+    }
+
+    @Test("제스처 도중 자판이 바뀌어도 제스처를 시작한 자판의 overlay와 눌림 표시를 정리", arguments: SwitchGesture.allCases)
+    func test자판이바뀐뒤취소된제스처(_ switchGesture: SwitchGesture) {
+        let hangeulHandler = SwitchGestureHandlingSpy(keyboard: .dubeolsik)
+        let englishHandler = SwitchGestureHandlingSpy(keyboard: .qwerty)
+        let delegate = SwitchGestureDelegateSpy()
+        var currentKeyboard = SYKeyboardType.dubeolsik
+        var pressedButton: BaseKeyboardButton? = hangeulHandler.switchButton
+        let controller = makeController(hangeul: hangeulHandler,
+                                        english: englishHandler,
+                                        getCurrentKeyboard: { currentKeyboard },
+                                        getCurrentPressedButton: { pressedButton },
+                                        setCurrentPressedButton: { pressedButton = $0 })
+        controller.delegate = delegate
+        hangeulHandler.switchButton.isGesturing = true
+
+        switch switchGesture {
+        case .keyboardSelectPan:
+            hangeulHandler.showKeyboardSelectOverlay(needToEmphasizeTarget: true)
+            currentKeyboard = .qwerty
+            let gesture = TestPanGestureRecognizer(state: .cancelled)
+            hangeulHandler.switchButton.addGestureRecognizer(gesture)
+            controller.keyboardSelectPanGestureHandler(gesture)
+        case .oneHandedModePan:
+            hangeulHandler.showOneHandedModeSelectOverlay(of: .center)
+            currentKeyboard = .qwerty
+            let gesture = TestPanGestureRecognizer(state: .cancelled)
+            hangeulHandler.switchButton.addGestureRecognizer(gesture)
+            controller.oneHandedModeSelectPanGestureHandler(gesture)
+        case .oneHandedModeLongPress:
+            hangeulHandler.showOneHandedModeSelectOverlay(of: .center)
+            currentKeyboard = .qwerty
+            let gesture = TestLongPressGestureRecognizer(state: .cancelled)
+            hangeulHandler.switchButton.addGestureRecognizer(gesture)
+            controller.oneHandedModeLongPressGestureHandler(gesture)
+        }
+
+        #expect(hangeulHandler.keyboardSelectOverlayView.isHidden)
+        #expect(hangeulHandler.oneHandedModeSelectOverlayView.isHidden)
+        #expect(hangeulHandler.switchButton.isGesturing == false)
+        #expect(delegate.changedKeyboards.isEmpty)
+        #expect(delegate.changedOneHandedModes.isEmpty)
+    }
+
+    @Test("손가락을 뗀 뒤에도 열려 있던 한 손 모드 overlay는 숫자 패드로 바뀌면 모드를 확정하지 않고 닫힘")
+    func test열어둔한손모드Overlay_자판이가려지면닫힘() {
+        let keyboardHStackView = UIView()
+        let hangeulHandler = SwitchGestureHandlingSpy(keyboard: .dubeolsik)
+        let delegate = SwitchGestureDelegateSpy()
+        var currentKeyboard = SYKeyboardType.dubeolsik
+        var pressedButton: BaseKeyboardButton? = hangeulHandler.switchButton
+        let controller = makeController(keyboardHStackView: keyboardHStackView,
+                                        hangeul: hangeulHandler,
+                                        english: SwitchGestureHandlingSpy(keyboard: .qwerty),
+                                        getCurrentKeyboard: { currentKeyboard },
+                                        getCurrentPressedButton: { pressedButton },
+                                        setCurrentPressedButton: { pressedButton = $0 })
+        controller.delegate = delegate
+        let longPress = TestLongPressGestureRecognizer(state: .ended)
+        hangeulHandler.switchButton.addGestureRecognizer(longPress)
+        hangeulHandler.showOneHandedModeSelectOverlay(of: .center)
+        controller.oneHandedModeLongPressGestureHandler(longPress)
+        #expect(hangeulHandler.oneHandedModeSelectOverlayView.isHidden == false)
+        #expect(hangeulHandler.isButtonInteractionEnabled == false)
+        #expect(keyboardHStackView.gestureRecognizers?.count == 1)
+
+        currentKeyboard = .tenKey
+        controller.closeOverlaysOnHiddenKeyboards()
+
+        #expect(hangeulHandler.oneHandedModeSelectOverlayView.isHidden)
+        #expect(hangeulHandler.switchButton.isGesturing == false)
+        #expect(hangeulHandler.isButtonInteractionEnabled)
+        #expect(keyboardHStackView.gestureRecognizers?.isEmpty != false)
+        #expect(delegate.changedOneHandedModes.isEmpty)
+    }
+
+    @Test("손가락을 떼기 전에 자판이 가려지면 눌림을 풀고 overlay를 닫음")
+    func test누르고있는전환버튼_자판이가려지면눌림해제() {
+        let keyboardHStackView = UIView()
+        let hangeulHandler = SwitchGestureHandlingSpy(keyboard: .dubeolsik)
+        var pressedButton: BaseKeyboardButton? = hangeulHandler.switchButton
+        let controller = makeController(keyboardHStackView: keyboardHStackView,
+                                        hangeul: hangeulHandler,
+                                        english: SwitchGestureHandlingSpy(keyboard: .qwerty),
+                                        getCurrentKeyboard: { .tenKey },
+                                        getCurrentPressedButton: { pressedButton },
+                                        setCurrentPressedButton: { pressedButton = $0 })
+        hangeulHandler.showKeyboardSelectOverlay(needToEmphasizeTarget: true)
+        hangeulHandler.switchButton.isGesturing = true
+        keyboardHStackView.isUserInteractionEnabled = false
+
+        controller.closeOverlaysOnHiddenKeyboards()
+
+        #expect(pressedButton == nil)
+        #expect(hangeulHandler.keyboardSelectOverlayView.isHidden)
+        #expect(hangeulHandler.switchButton.isGesturing == false)
+        #expect(keyboardHStackView.isUserInteractionEnabled)
+    }
+
+    @Test("막 끌기 시작해 overlay가 열리기 전이어도 자판이 가려지면 눌림을 풀어 끌기를 취소")
+    func test끌기시작한전환버튼_자판이가려지면눌림해제() {
+        let hangeulHandler = SwitchGestureHandlingSpy(keyboard: .dubeolsik)
+        let buttonStateController = ButtonStateController(
+            suggestionBarView: SuggestionBarView(keyboardHStackView: UIStackView())
+        )
+        let controller = makeController(hangeul: hangeulHandler,
+                                        english: SwitchGestureHandlingSpy(keyboard: .qwerty),
+                                        getCurrentKeyboard: { .tenKey },
+                                        getCurrentPressedButton: { buttonStateController.currentPressedButton },
+                                        setCurrentPressedButton: { buttonStateController.currentPressedButton = $0 })
+        let gesture = TestPanGestureRecognizer(state: .began)
+        hangeulHandler.switchButton.addGestureRecognizer(gesture)
+        buttonStateController.currentPressedButton = hangeulHandler.switchButton
+        controller.keyboardSelectPanGestureHandler(gesture)
+
+        controller.closeOverlaysOnHiddenKeyboards()
+
+        #expect(gesture.state == .cancelled)
+        #expect(buttonStateController.currentPressedButton == nil)
+        #expect(hangeulHandler.switchButton.isGesturing == false)
+    }
+
+    @Test("보이는 자판에 열어 둔 overlay는 닫지 않음")
+    func test보이는자판의Overlay_유지() {
+        let environment = makeEnvironment()
+        environment.handler.showOneHandedModeSelectOverlay(of: .center)
+
+        environment.controller.closeOverlaysOnHiddenKeyboards()
+
+        #expect(environment.handler.oneHandedModeSelectOverlayView.isHidden == false)
+        #expect(environment.currentPressedButton() === environment.handler.switchButton)
+    }
+}
+
+enum SwitchGesture: CaseIterable {
+    case keyboardSelectPan
+    case oneHandedModePan
+    case oneHandedModeLongPress
 }
 
 @MainActor
 private extension SwitchGestureControllerTests {
+    func makeController(keyboardHStackView: UIView? = nil,
+                        hangeul: SwitchGestureHandlingSpy,
+                        english: SwitchGestureHandlingSpy,
+                        getCurrentKeyboard: @escaping () -> SYKeyboardType,
+                        getCurrentPressedButton: @escaping () -> BaseKeyboardButton?,
+                        setCurrentPressedButton: @escaping (BaseKeyboardButton?) -> Void) -> SwitchGestureController {
+        SwitchGestureController(
+            keyboardHStackView: keyboardHStackView ?? UIView(),
+            hangeulKeyboardView: hangeul,
+            englishKeyboardView: english,
+            symbolKeyboardView: SwitchGestureHandlingSpy(keyboard: .symbol),
+            numericKeyboardView: SwitchGestureHandlingSpy(keyboard: .numeric),
+            getCurrentKeyboard: getCurrentKeyboard,
+            getCurrentOneHandedMode: { .center },
+            getCurrentPressedButton: getCurrentPressedButton,
+            setCurrentPressedButton: setCurrentPressedButton
+        )
+    }
+
     struct Environment {
         let keyboardHStackView: UIView
         let handler: SwitchGestureHandlingSpy
@@ -199,18 +399,23 @@ private extension SwitchGestureControllerTests {
 
 @MainActor
 private final class SwitchGestureHandlingSpy: SwitchGestureHandling {
-    let switchButton = SwitchButton(keyboard: .dubeolsik)
-    let keyboardSelectOverlayView = KeyboardSelectOverlayView(keyboard: .dubeolsik)
+    let keyboard: SYKeyboardType
+    let switchButton: SwitchButton
+    let keyboardSelectOverlayView: KeyboardSelectOverlayView
     let oneHandedModeSelectOverlayView = OneHandedModeSelectOverlayView()
+    private(set) var isButtonInteractionEnabled = true
 
-    init() {
+    init(keyboard: SYKeyboardType = .dubeolsik) {
+        self.keyboard = keyboard
+        self.switchButton = SwitchButton(keyboard: keyboard)
+        self.keyboardSelectOverlayView = KeyboardSelectOverlayView(keyboard: keyboard)
         keyboardSelectOverlayView.isHidden = true
         oneHandedModeSelectOverlayView.isHidden = true
     }
 
-    func enableAllButtonUserInteraction() {}
+    func enableAllButtonUserInteraction() { isButtonInteractionEnabled = true }
 
-    func disableAllButtonUserInteraction() {}
+    func disableAllButtonUserInteraction() { isButtonInteractionEnabled = false }
 }
 
 @MainActor
